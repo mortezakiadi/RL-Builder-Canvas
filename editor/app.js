@@ -312,13 +312,15 @@
     if (side === "top") return { x: alongH, y: 0 };
     return { x: alongH, y: NODE_H }; // bottom
   }
-  function portPos(node, portName, side) {
+  // `along` (0 to 1) is where on that side the user dropped the line's end; without it the port's own spot is used.
+  function portPos(node, portName, side, along) {
     const ct = comp(node.type_id); if (!ct) return { x: node.x, y: node.y };
     const p = (ct.ports || []).find(pp => pp.name === portName); if (!p) return { x: node.x, y: node.y };
     const list = portList(ct, p.direction);
     const idx = list.findIndex(pp => pp.name === portName);
     const s = side || (p.direction === "in" ? "left" : "right");
     const off = portOffset(list.length, idx, s);
+    if (typeof along === "number") { if (s === "left" || s === "right") off.y = NODE_H * along; else off.x = NODE_W * along; }
     return { x: node.x + off.x, y: node.y + off.y, dir: p.direction, side: s };
   }
   function screenToWorld(sx, sy) {
@@ -822,7 +824,7 @@
       autoSides(e, s, t);
       routePath.tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
       routePath.sBox = { x: s.x, y: s.y, w: NODE_W, h: nodeH(s) };
-      const a = portPos(s, e.source.port, e.source.side), b = portPos(t, e.target.port, e.target.side);
+      const a = portPos(s, e.source.port, e.source.side, e.source.along), b = portPos(t, e.target.port, e.target.side, e.target.along);
       const style = e.style || FLOW_STYLE[e.flow_type || "data"];
       const sel = selectedEdge === e.id;
       const backward = isBackwardEdge(e);
@@ -1491,7 +1493,13 @@
     const e = design.edges.find(x => x.id === edgeId); if (!e || readonly) return;
     const n = nodeById(e[end].node); if (!n) return;
     ev0.stopPropagation(); ev0.preventDefault();
-    const mv = (ev) => { const side = nearestSide(n, screenToWorld(ev.clientX, ev.clientY)); if (side !== e[end].side) { e[end].side = side; e[end].side_user = true; delete e.waypoints; render(); } };
+    // The end follows the pointer: it takes the nearest side, and the spot along that side (snapped to 1/20).
+    const mv = (ev) => {
+      const w = screenToWorld(ev.clientX, ev.clientY), side = nearestSide(n, w);
+      const raw = (side === "left" || side === "right") ? (w.y - n.y) / NODE_H : (w.x - n.x) / NODE_W;
+      const along = Math.round(Math.min(0.92, Math.max(0.08, raw)) * 20) / 20;
+      if (side !== e[end].side || along !== e[end].along) { e[end].side = side; e[end].along = along; e[end].side_user = true; delete e.waypoints; render(); }
+    };
     const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); renderProps(); emitChange(); };
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   }
@@ -1538,7 +1546,7 @@
   function addBreakpoint(edgeId, world) {
     const edge = design.edges.find(x => x.id === edgeId); if (!edge || readonly) return;
     const s = nodeById(edge.source.node), t = nodeById(edge.target.node); if (!s || !t) return;
-    const a = portPos(s, edge.source.port, edge.source.side), b = portPos(t, edge.target.port, edge.target.side);
+    const a = portPos(s, edge.source.port, edge.source.side, edge.source.along), b = portPos(t, edge.target.port, edge.target.side, edge.target.along);
     const wps = ensureWaypoints(edge);
     const pts = [a, ...wps, b];
     let best = 0, bestD = Infinity;
@@ -1983,10 +1991,10 @@
     // Re-anchor either end to a different side (outputs: right/bottom, inputs: left/top).
     const SIDES = ["automatic", "right", "left", "top", "bottom"];
     body.appendChild(fieldSelect("Start side (leaves the part from)", SIDES, e.source.side_user ? e.source.side : "automatic", v => {
-      if (v === "automatic") { delete e.source.side_user; } else { e.source.side = v; e.source.side_user = true; }
+      if (v === "automatic") { delete e.source.side_user; delete e.source.along; } else { e.source.side = v; e.source.side_user = true; }
       render(); emitChange(); }));
     body.appendChild(fieldSelect("End side (enters the part from)", SIDES, e.target.side_user ? e.target.side : "automatic", v => {
-      if (v === "automatic") { delete e.target.side_user; } else { e.target.side = v; e.target.side_user = true; }
+      if (v === "automatic") { delete e.target.side_user; delete e.target.along; } else { e.target.side = v; e.target.side_user = true; }
       render(); emitChange(); }));
     const sideTip = document.createElement("p"); sideTip.className = "muted"; sideTip.style = "font-size:11px";
     sideTip.textContent = "Or drag the round end of the selected line to another side of its part.";

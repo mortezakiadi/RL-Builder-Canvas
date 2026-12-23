@@ -363,3 +363,6 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .box-row.hl-row .box-row-bg { fill: rgba(245,158,11,.28) !important; stroke: #f59e0b !important; stroke-width: 2px; }
 .hl-label { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); background: #f59e0b; color: #111; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; z-index: 20; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .hl-label[hidden] { display: none; } .hl-label .tb { background: #111; color: #fff; border: 0; }
+
+/* Dragging on the canvas must not select the part names as text. */
+#scene text { user-select: none; -webkit-user-select: none; }

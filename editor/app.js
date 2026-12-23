@@ -393,7 +393,9 @@
   }
   // True when a #rgb / #rrggbb colour is dark (relative luminance below 0.45).
   function isDark(hex) {
-    let h = String(hex || "").replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join("");
+    const m = String(hex || "").match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    let h = m ? m.slice(1, 4).map(v => Number(v).toString(16).padStart(2, "0")).join("") : String(hex || "").replace("#", "");
+    if (h.length === 3) h = h.split("").map(c => c + c).join("");
     if (!/^[0-9a-f]{6}/i.test(h)) return false;
     const [r, g, b] = [0, 2, 4].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
@@ -910,27 +912,88 @@
     }
     return id;
   }
+  // Lines routed automatically that run on the same track are spread apart, 7 px per line.
+  // Only the middle legs move; the ends stay on their parts.
+  function spreadSharedTracks(routes) {
+    const lines = [];
+    Object.entries(routes).forEach(([id, r]) => {
+      if (!r.auto) return;
+      const pts = (r.d.match(/-?\d+(\.\d+)?/g) || []).map(Number).reduce((acc, v, i, arr) => (i % 2 ? acc : [...acc, { x: v, y: arr[i + 1] }]), []);
+      const clean = pts.filter((q, i) => { if (!i || i === pts.length - 1) return true; const p = pts[i - 1], n = pts[i + 1]; return !((p.x === q.x && q.x === n.x) || (p.y === q.y && q.y === n.y)); });
+      lines.push({ id, pts: clean });
+    });
+    ["x", "y"].forEach(ax => {
+      const segs = [];  // legs that run along the other axis at a fixed `ax` value
+      const o = ax === "x" ? "y" : "x";
+      lines.forEach(l => { for (let i = 1; i < l.pts.length - 2; i++) { const p = l.pts[i], q = l.pts[i + 1];
+        if (p[ax] === q[ax]) segs.push({ l, i, at: p[ax], lo: Math.min(p[o], q[o]), hi: Math.max(p[o], q[o]) }); } });
+      segs.sort((u, v) => u.at - v.at || u.lo - v.lo);
+      const used = new Set();
+      segs.forEach((sg, k) => {
+        if (used.has(k)) return;
+        const cluster = [sg]; used.add(k); let hi = sg.hi;
+        for (let j = k + 1; j < segs.length && Math.abs(segs[j].at - sg.at) < 2; j++) {
+          if (!used.has(j) && segs[j].lo < hi - 4 && !cluster.some(c => c.l === segs[j].l)) { cluster.push(segs[j]); used.add(j); hi = Math.max(hi, segs[j].hi); }
+        }
+        if (cluster.length < 2) return;
+        cluster.forEach((c, j) => { const off = (j - (cluster.length - 1) / 2) * 7; c.l.pts[c.i][ax] += off; c.l.pts[c.i + 1][ax] += off; });
+      });
+    });
+    lines.forEach(l => { routes[l.id].d = "M" + l.pts.map(p => `${Math.round(p.x)},${Math.round(p.y)}`).join(" L"); });
+  }
+  const placedLabels = [];  // line badges already placed in this render, so two never overlap
   function renderEdges() {
-    edgesLayer.innerHTML = "";
+    edgesLayer.innerHTML = ""; placedLabels.length = 0;
     routePath.boxes = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: nodeH(n) }));
     let lane = 0;
+    // Pass 1: pick each line's sides, then give lines that meet the same side of a part
+    // their own spot on it (ordered by where their other end is, so they do not cross), then route.
+    const routes = {};
+    design.edges.forEach(e => { const s = nodeById(e.source.node), t = nodeById(e.target.node); if (s && t) autoSides(e, s, t); });
+    const spot = new Map(), bySide = {};
+    design.edges.forEach(e => {
+      const s = nodeById(e.source.node), t = nodeById(e.target.node); if (!s || !t) return;
+      [["source", s, t], ["target", t, s]].forEach(([end, n, other]) => {
+        if (e[end].along !== undefined) return;
+        const at = portPos(n, e[end].port, e[end].side);  // lines that would meet at this exact point
+        const k = n.id + "|" + Math.round(at.x) + "," + Math.round(at.y); (bySide[k] = bySide[k] || []).push({ e, end, side: e[end].side, o: other, n, at });
+      });
+    });
+    Object.values(bySide).forEach(list => {
+      if (list.length < 2) return;
+      const vert = list[0].side === "left" || list[0].side === "right";
+      list.sort((u, v) => (vert ? u.o.y - v.o.y : u.o.x - v.o.x));
+      // 14 px apart, centred on the port's own spot, kept on the side.
+      const len = vert ? NODE_H : NODE_W, base = vert ? (list[0].at.y - list[0].n.y) / len : (list[0].at.x - list[0].n.x) / len;
+      const step = Math.min(14, (len - 8) / list.length) / len;
+      list.forEach((it, i) => { const m = spot.get(it.e) || {}; m[it.end] = Math.min(0.95, Math.max(0.05, base + (i - (list.length - 1) / 2) * step)); spot.set(it.e, m); });
+    });
+    const alongOf = (e, end) => (e[end].along !== undefined ? e[end].along : (spot.get(e) || {})[end]);
     design.edges.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node);
       if (!s || !t) return;
-      autoSides(e, s, t);
       routePath.tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
       routePath.sBox = { x: s.x, y: s.y, w: NODE_W, h: nodeH(s) };
-      const a = portPos(s, e.source.port, e.source.side, e.source.along), b = portPos(t, e.target.port, e.target.side, e.target.along);
+      const a = portPos(s, e.source.port, e.source.side, alongOf(e, "source")), b = portPos(t, e.target.port, e.target.side, alongOf(e, "target"));
       const style = e.style || FLOW_STYLE[e.flow_type || "data"];
-      const sel = selectedEdge === e.id;
       const backward = isBackwardEdge(e);
       const wps = edgeWaypoints(e);
-      const path = document.createElementNS(svg.namespaceURI, "path");
       const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20 && Math.abs(b.y - a.y) < NODE_H * 1.2;
       // Straight-cornered lines, loops back included, go through the router, which keeps them out from under the parts.
+      const auto = !wps.length && style.shape !== "curved";
       const d = wps.length ? routePath(a, b, style.shape, wps)
-        : style.shape !== "curved" ? routePath(a, b, "orthogonal", null, a.side)
+        : auto ? routePath(a, b, "orthogonal", null, a.side)
         : (looping || backward) ? sideBow(a, b, lane++) : routePath(a, b, style.shape, null, a.side);
+      routes[e.id] = { a, b, d, auto, style, wps };
+    });
+    // Pass 2: lines that share a track side by side get pulled a few pixels apart, so each one stays visible.
+    spreadSharedTracks(routes);
+    design.edges.forEach(e => {
+      const r = routes[e.id]; if (!r) return;
+      const { a, b, d, style, wps } = r;
+      const sel = selectedEdge === e.id;
+      const backward = isBackwardEdge(e);
+      const path = document.createElementNS(svg.namespaceURI, "path");
       path.setAttribute("d", d);
       let flow = "";
       if (highlight) {
@@ -956,9 +1019,23 @@
       hit.dataset.edge = e.id;
       edgesLayer.appendChild(hit);
       edgesLayer.appendChild(path);
+      // The label is a badge in the line's colour sitting ON the line, at the first free spot
+      // along it (middle first), so it is clear which line it belongs to.
       if (e.label) {
-        const mid = wps.length ? wps[Math.floor((wps.length - 1) / 2)] : midpoint(a, b);
-        edgesLayer.appendChild(text(mid.x, mid.y - 4, e.label, "edge-label", "middle"));
+        const L = path.getTotalLength(), bw = 10 + String(e.label).length * 6.5, bh = 16;
+        const free = (q) => !placedLabels.some(r => Math.abs(r.x - q.x) < (r.w + bw) / 2 + 3 && Math.abs(r.y - q.y) < bh + 2)
+          && !routePath.boxes.some(r => q.x + bw / 2 > r.x && q.x - bw / 2 < r.x + r.w && q.y + bh / 2 > r.y && q.y - bh / 2 < r.y + r.h);
+        let at = null;
+        for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.12, 0.88]) { const q = path.getPointAtLength(L * f); if (free(q)) { at = q; break; } }
+        if (!at) at = path.getPointAtLength(L / 2);
+        placedLabels.push({ x: at.x, y: at.y, w: bw });
+        const col = path.style.stroke;
+        const lg = document.createElementNS(svg.namespaceURI, "g"); lg.setAttribute("class", "edge-badge"); lg.dataset.edge = e.id;
+        const pill = rect(at.x - bw / 2, at.y - bh / 2, bw, bh, "edge-badge-bg"); pill.setAttribute("rx", 8); pill.style.fill = col; pill.dataset.edge = e.id;
+        const lt = text(at.x, at.y + 3.5, e.label, "edge-badge-txt", "middle"); lt.dataset.edge = e.id;
+        lt.style.fill = isDark(col) ? "#ffffff" : "#0f172a";
+        if (e.title) { const tt = document.createElementNS(svg.namespaceURI, "title"); tt.textContent = e.label + ": " + e.title; lg.appendChild(tt); }
+        lg.appendChild(pill); lg.appendChild(lt); chipsLayer.appendChild(lg);
       }
       // Draggable bend handle at EACH break point on the selected edge.
       if (sel && !readonly) {
@@ -1202,6 +1279,9 @@
     });
     // delegated interactions
     nodesLayer.addEventListener("mousedown", onNodeLayerDown);
+    chipsLayer.addEventListener("mousedown", (e) => {
+      const b = e.target.closest(".edge-badge"); if (b) { e.stopPropagation(); selectEdge(b.dataset.edge); }
+    });
     [groupsLayer, chipsLayer].forEach(layer => layer.addEventListener("mousedown", (e) => {
       const gEl = e.target.closest("[data-group]");
       if (gEl && gEl.classList.contains("group-chip")) { startLabelDrag(gEl.dataset.group, e); return; }

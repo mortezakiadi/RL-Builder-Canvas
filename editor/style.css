@@ -369,3 +369,6 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .group-resize { fill: #ffffff; stroke: var(--accent); stroke-width: 1.5; }
 .group-resize:hover { fill: var(--accent); }
 .group-frame-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: move; }
+.edge-badge { cursor: pointer; }
+.edge-badge-bg { stroke: #ffffff; stroke-width: 1.5; }
+.edge-badge-txt { font-size: 10px; font-weight: 700; pointer-events: none; }

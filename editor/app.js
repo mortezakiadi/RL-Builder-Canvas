@@ -997,7 +997,11 @@
       path.setAttribute("d", d);
       let flow = "";
       if (highlight) {
-        const fw = highlight.pairs.some(([x, y]) => x === e.source.node && y === e.target.node), bw = highlight.pairs.some(([x, y]) => y === e.source.node && x === e.target.node);
+        // Named lines light up exactly. Otherwise a step lights the line that runs that way; the line
+        // running the other way between the same two parts lights only when no line runs that way.
+        const runs = (x, y) => design.edges.some(o => o.source.node === x && o.target.node === y);
+        const fw = highlight.edgeIds ? highlight.edgeIds.has(e.id) : highlight.pairs.some(([x, y]) => x === e.source.node && y === e.target.node);
+        const bw = !highlight.edgeIds && !fw && highlight.pairs.some(([x, y]) => y === e.source.node && x === e.target.node && !runs(x, y));
         flow = fw ? " flowing" : bw ? " flowing rev" : " dimmed";
         if (fw || bw) e.__flowed = true;
       }
@@ -2829,6 +2833,9 @@
   function showHighlight(p) {
     const chains = (p && p.chains) || [];
     const nodes = new Set(), slots = new Set(), pairs = [], links = [];
+    // Specific lines by id (the numbered list in the Infrastructure view): those lines and their two ends only.
+    const edgeIds = (p && p.edges || []).length ? new Set(p.edges) : null;
+    if (edgeIds) design.edges.forEach(e => { if (edgeIds.has(e.id)) { nodes.add(e.source.node); nodes.add(e.target.node); } });
     chains.forEach(ch => ch.forEach((k, i) => {
       const [id, ref] = String(k).split(".");
       const n = nodeById(id); if (!n) return;
@@ -2844,7 +2851,7 @@
     }));
     if (p.connect) design.edges.forEach(e => { if (nodes.has(e.source.node) && nodes.has(e.target.node)) pairs.push([e.source.node, e.target.node]); });
     if (!nodes.size) { toast("Those parts are not on the canvas any more.", "warn"); return; }
-    highlight = { label: p.label || "", nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links };
+    highlight = { label: p.label || "", nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links, edgeIds };
     render(); updateHighlightLabel();
     // bring the highlighted parts into view without zooming in past 100%
     const ns = [...nodes].map(nodeById), r = svg.getBoundingClientRect();

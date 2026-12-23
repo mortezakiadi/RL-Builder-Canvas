@@ -464,7 +464,7 @@
         if (a === b) return;
         const key = a + ">" + b + ">" + l.label; if (seen.has(key)) return; seen.add(key);
         const label = l.to === "workloads" ? l.label + " (pods in this pool)" : l.label;
-        legend.push({ n: legend.length + 1, from: a, to: b, label, kind: l.kind });
+        legend.push({ n: legend.length + 1, id: "e" + hash(key), from: a, to: b, label, kind: l.kind });
         edges.push({ id: "e" + hash(key), source: { node: a, port: "out_a" }, target: { node: b, port: "in_a" }, label: String(legend.length),
           title: label, flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
       }));

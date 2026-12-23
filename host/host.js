@@ -849,7 +849,7 @@
   });
   function drawInfraView() {
     graph.name = $("design-name").value;
-    infraKey = graph.name || "Untitled";
+    infraKey = graph.name || "Untitled pipeline";
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
@@ -1107,7 +1107,16 @@
   document.querySelectorAll("#view-switch [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   $("btn-help").onclick = showHelp;
   $("btn-fix").onclick = () => send("missing", RLAssistant.analyzeMissing(graph, cat));
-  $("design-name").onchange = () => { graph.name = $("design-name").value; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {} };
+  // Renaming a design carries its Infrastructure arrangement and project settings over to the new name,
+  // so naming an "Untitled pipeline" and pressing Save keeps everything you arranged.
+  $("design-name").onchange = () => {
+    const prev = graph.name || "Untitled pipeline", next = ($("design-name").value || "Untitled pipeline").trim();
+    if (prev !== next) {
+      const lay = infraLayouts()[prev]; if (lay && !infraLayouts()[next]) saveInfraLayout(next, lay);
+      const ps = projectSettingsAll()[prev]; if (ps && !projectSettingsAll()[next]) saveProjectSettings(next, ps);
+    }
+    graph.name = next; infraKey = next; try { localStorage.setItem(AUTOSAVE, JSON.stringify(graph)); } catch (e) {}
+  };
 
   loadData().then(() => { updateCoverage(); if (editorReady) updateCoverage(); }).catch(err => { document.body.insertAdjacentHTML("afterbegin", `<div class="fatal">Could not load the catalog: ${esc(err)}. Serve this folder over HTTP (see README).</div>`); });
 })();

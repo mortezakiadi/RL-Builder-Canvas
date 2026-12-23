@@ -97,7 +97,7 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 #scene.diagram-look .node .interior-title { fill: #475569; }
 #scene.diagram-look .node .interior-item { fill: #0f172a; }
 #scene.diagram-look .node .toggle-box { fill: #f8fafc; }
-#scene.diagram-look .port { fill: #ffffff; stroke: #64748b; }
+#scene.diagram-look .port { fill: #64748b; stroke: transparent; }
 #scene.diagram-look .edge-label { fill: #475569; }
 
 .node rect.body { fill: var(--bg-card); stroke: var(--border); stroke-width: 1.5; rx: 10; }
@@ -113,11 +113,13 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .node .interior-title { fill: var(--text-secondary); font-size: 10px; font-weight: 600; }
 .node .interior-item { fill: var(--text-primary); font-size: 11px; }
 .node .nicon { }
-.port { fill: var(--bg-primary); stroke: var(--text-secondary); stroke-width: 1.5; cursor: crosshair; }
+/* Small filled dots. The clear stroke keeps them as easy to grab as the old big circles. */
+.port { fill: var(--text-secondary); stroke: transparent; stroke-width: 6; cursor: crosshair; }
+.port:hover { fill: var(--accent); r: 5.5; }
 .port.in { }
 .port.out { }
-.port.valid-target { stroke: var(--success); fill: var(--success); r: 7; }
-.port.invalid-target { stroke: var(--error); fill: var(--bg-primary); opacity: .5; }
+.port.valid-target { fill: var(--success); r: 6; }
+.port.invalid-target { fill: var(--error); opacity: .5; }
 .edge { fill: none; stroke: #94a3b8; stroke-width: 2; marker-end: url(#arrow); }
 .edge-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 .edge.selected { stroke: var(--accent); }
@@ -282,7 +284,7 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .node.can-link .body { stroke: #22c55e; stroke-width: 2.5; }
 .node.no-link { opacity: .45; }
 .node.needs-input .body { stroke-dasharray: 5 3; }
-.port.in.missing { fill: #ef4444 !important; stroke: #fecaca; }
+.port.in.missing { fill: #ef4444 !important; stroke: rgba(239,68,68,.3); }
 .need-badge { fill: #ef4444; stroke: #0b1220; stroke-width: 2; }
 .need-badge-txt { fill: #fff; font-size: 11px; font-weight: 700; }
 .need-box { margin: 10px 0; padding: 8px; border: 1px solid #7f1d1d; background: rgba(239,68,68,.08); border-radius: 8px; font-size: 12px; line-height: 1.45; }

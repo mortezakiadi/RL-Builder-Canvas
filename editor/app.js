@@ -10,7 +10,7 @@
   // only arrange them: move parts and boxes, reroute lines, change colours and labels.
   const LAYOUT = new URLSearchParams(location.search).get("mode") === "layout";
   const ICONS = "../icons";
-  const NODE_W = 172, NODE_H = 54, PORT_R = 6;
+  const NODE_W = 172, NODE_H = 54, PORT_R = 4;
   const CATEGORY_COLORS = {
     "Data & Tokenization": "#38bdf8", "Transformer Architecture": "#a78bfa",
     "Alternative Architectures": "#f472b6", "Training": "#34d399",
@@ -54,7 +54,8 @@
 
   const $ = (id) => document.getElementById(id);
   const svg = $("scene"), vp = $("viewport");
-  const nodesLayer = $("nodes-layer"), edgesLayer = $("edges-layer"), wireLayer = $("wire-layer");
+  // The selected line's handles sit above the parts, so a port circle never covers a round end.
+  const nodesLayer = $("nodes-layer"), edgesLayer = $("edges-layer"), wireLayer = $("wire-layer"), handlesLayer = $("edge-handles-layer");
   const groupsLayer = $("groups-layer"), calloutsLayer = $("callouts-layer");
 
   // ---- bridge ----
@@ -609,7 +610,7 @@
             const off = portOffset(list.length, i, side);
             const c = document.createElementNS(svg.namespaceURI, "circle");
             const span = (side === "left" || side === "right") ? NODE_H / (list.length + 1) : NODE_W / (list.length + 1);
-            c.setAttribute("cx", off.x); c.setAttribute("cy", off.y); c.setAttribute("r", Math.max(3, Math.min(PORT_R, span / 2.3)));
+            c.setAttribute("cx", off.x); c.setAttribute("cy", off.y); c.setAttribute("r", Math.max(2.5, Math.min(PORT_R, span / 2.6)));
             const isMissing = dir === "in" && missing.some(m => m.name === p.name);
             c.setAttribute("class", "port " + dir + " side-" + side + (isMissing ? " missing" : ""));
             c.dataset.node = node.id; c.dataset.port = p.name; c.dataset.ptype = p.port_type; c.dataset.dir = dir; c.dataset.side = side;
@@ -812,7 +813,7 @@
     });
   }
   function renderEdges() {
-    edgesLayer.innerHTML = "";
+    edgesLayer.innerHTML = ""; handlesLayer.innerHTML = "";
     let lane = 0;
     design.edges.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node);
@@ -871,7 +872,7 @@
           gc.dataset.role = "edge-add"; gc.dataset.edge = e.id; gc.dataset.seg = i;
           const gt = document.createElementNS(svg.namespaceURI, "title");
           gt.textContent = "Drag to add a bend point here"; gc.appendChild(gt);
-          edgesLayer.appendChild(gc);
+          handlesLayer.appendChild(gc);
         }
         // Round ends: drag one to another side of its part.
         [["source", a], ["target", b]].forEach(([end, p]) => {
@@ -880,7 +881,7 @@
           hc.setAttribute("class", "edge-end"); hc.dataset.role = "edge-end"; hc.dataset.edge = e.id; hc.dataset.end = end;
           const tt = document.createElementNS(svg.namespaceURI, "title");
           tt.textContent = "Drag to another side of this part"; hc.appendChild(tt);
-          edgesLayer.appendChild(hc);
+          handlesLayer.appendChild(hc);
         });
         // Solid dots for existing bends — drag to move, double-click to remove.
         wps.forEach((wp, idx) => {
@@ -890,7 +891,7 @@
           hc.dataset.role = "edge-handle"; hc.dataset.edge = e.id; hc.dataset.wpindex = idx;
           const tt = document.createElementNS(svg.namespaceURI, "title");
           tt.textContent = "Drag to move · double-click to remove"; hc.appendChild(tt);
-          edgesLayer.appendChild(hc);
+          handlesLayer.appendChild(hc);
         });
       }
     });
@@ -1069,14 +1070,14 @@
       const cEl = e.target.closest("[data-callout]");
       if (cEl) { startCalloutDrag(cEl.dataset.callout, e); }
     });
-    edgesLayer.addEventListener("mousedown", (e) => {
+    [edgesLayer, handlesLayer].forEach(layer => layer.addEventListener("mousedown", (e) => {
       const role = e.target.dataset && e.target.dataset.role;
       if (role === "edge-handle") { startEdgeHandleDrag(e.target.dataset.edge, Number(e.target.dataset.wpindex), e); return; }
       if (role === "edge-end") { startEdgeEndDrag(e.target.dataset.edge, e.target.dataset.end, e); return; }
       if (role === "edge-add") { startEdgeHandleDragInsert(e.target.dataset.edge, Number(e.target.dataset.seg), e); return; }
       const id = e.target.dataset && e.target.dataset.edge; if (id) selectEdge(id);
-    });
-    edgesLayer.addEventListener("dblclick", (e) => {
+    }));
+    [edgesLayer, handlesLayer].forEach(layer => layer.addEventListener("dblclick", (e) => {
       if (readonly) return;
       if (e.target.dataset && e.target.dataset.role === "edge-handle") {
         // Double-click a break point to remove it.
@@ -1084,7 +1085,7 @@
       }
       const id = e.target.dataset && e.target.dataset.edge;
       if (id) { const w = screenToWorld(e.clientX, e.clientY); addBreakpoint(id, w); e.stopPropagation(); }
-    });
+    }));
     window.addEventListener("keydown", (e) => {
       if (readonly) return;
       if ((e.key === "Delete" || e.key === "Backspace") && (selectedNodes.size || selectedEdge || selectedGroup || selectedCallout) && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {

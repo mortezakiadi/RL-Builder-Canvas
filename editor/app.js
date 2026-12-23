@@ -912,22 +912,29 @@
   // Normalized break points for an edge: an ordered list of {x,y} the line
   // passes through (source → …points… → target). Migrates the legacy single
   // `waypoint` field to the `waypoints` array.
-  // Pick the sides that face each other, unless the user chose a side or bent the line.
+  // Pick the pair of sides that gives the shortest line that passes under no part,
+  // unless the user chose a side or bent the line. The pair in use is kept until
+  // another is clearly better, so a line does not flip sides while a part is dragged.
+  const autoPick = new WeakMap();  // the side pair each line uses now, kept out of the saved design
+  const SIDE_PAIRS = [["right", "left"], ["left", "right"], ["bottom", "top"], ["top", "bottom"]];
   function autoSides(e, s, t) {
     if (e.user_routed) return;
-    const sh = nodeH(s), th = nodeH(t);
-    const dx = (t.x + NODE_W / 2) - (s.x + NODE_W / 2);
-    const dy = (t.y + Math.min(th, NODE_H) / 2) - (s.y + Math.min(sh, NODE_H) / 2);
-    let so, ti;
-    if (dx > NODE_W * 0.7) { so = "right"; ti = "left"; }
-    else if (Math.abs(dy) > NODE_H * 1.2) { if (dy > 0) { so = "bottom"; ti = "top"; } else { so = "top"; ti = "bottom"; } }
-    else if (dx < -NODE_W * 0.7) { so = "right"; ti = "left"; }  // a loop back: drawn round underneath
-    else { so = dy >= 0 ? "bottom" : "top"; ti = dy >= 0 ? "top" : "bottom"; }
-    // An open box hangs under the part, so its bottom is not a free side.
-    if (so === "bottom" && s.container && s.container.expanded) so = "right";
-    if (ti === "bottom" && t.container && t.container.expanded) ti = "left";
-    if (!e.source.side_user) e.source.side = so;
-    if (!e.target.side_user) e.target.side = ti;
+    const open = (n) => n.container && n.container.expanded;  // an open box hangs under the part
+    const sBox = { x: s.x, y: s.y, w: NODE_W, h: nodeH(s) }, tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
+    const cost = ([so, ti]) => {
+      if (e.source.side_user) so = e.source.side; if (e.target.side_user) ti = e.target.side;
+      if ((so === "bottom" && open(s)) || (ti === "bottom" && open(t))) return Infinity;
+      const a = portPos(s, e.source.port, so, e.source.along), b = portPos(t, e.target.port, ti, e.target.along);
+      return orthoRoute(a, b, so, ti, sBox, tBox).score;
+    };
+    let best = null, bc = Infinity;
+    SIDE_PAIRS.forEach(pair => { const c = cost(pair); if (c < bc) { bc = c; best = pair; } });
+    if (!best) best = ["right", "left"];
+    const cur = autoPick.get(e);
+    if (cur && cost(cur) <= bc + 150) best = cur;
+    autoPick.set(e, best);
+    if (!e.source.side_user) e.source.side = best[0];
+    if (!e.target.side_user) e.target.side = best[1];
   }
   function edgeWaypoints(e) {
     if (Array.isArray(e.waypoints)) return e.waypoints;
@@ -945,7 +952,8 @@
   // with a short straight stub at each end so arrows always point into the part.
   // It tries routes with one, two and three corners and keeps the one that passes
   // under no part (its own two parts count most), then the shortest with fewest corners.
-  function orthoPath(a, b, sa, sb, sBox, tBox) {
+  function orthoPath(a, b, sa, sb, sBox, tBox) { return orthoRoute(a, b, sa, sb, sBox, tBox).d; }
+  function orthoRoute(a, b, sa, sb, sBox, tBox) {
     const D = { right: [1, 0], left: [-1, 0], top: [0, -1], bottom: [0, 1] };
     const [ax, ay] = D[sa] || D.right, [bx, by] = D[sb] || D.left, S = 18, G = 18;
     const p1 = { x: a.x + ax * S, y: a.y + ay * S }, p2 = { x: b.x + bx * S, y: b.y + by * S };
@@ -994,10 +1002,10 @@
       // Still under some other part: add the lanes beside the parts in the way and try again.
       const inWay = others.filter(r => [p1, ...best, p2].some((u, i, arr) => i && hitsBox(arr[i - 1], u, r)));
       const [b2, s2] = search(...chans([...own, ...inWay]));
-      if (s2 < bs) best = b2;
+      if (s2 < bs) { best = b2; bs = s2; }
     }
     const pts = [a, p1, ...best, p2, b].filter((q, i, arr) => !i || q.x !== arr[i - 1].x || q.y !== arr[i - 1].y);
-    return "M" + pts.map(p => `${Math.round(p.x)},${Math.round(p.y)}`).join(" L");
+    return { d: "M" + pts.map(p => `${Math.round(p.x)},${Math.round(p.y)}`).join(" L"), score: bs };
   }
   function routePath(a, b, shape, waypoints, srcSide) {
     const wps = Array.isArray(waypoints) ? waypoints : (waypoints ? [waypoints] : []);
@@ -2072,7 +2080,7 @@
         else if (act === "missing") post({ type: "request_missing", design_id: design.design_id, graph: serialize() });
         else if (act === "validate") post({ type: "request_validate", design_id: design.design_id, graph: serialize() });
         else if (act === "explain") { toast("Reviewing your design…", "ok"); post({ type: "request_explain", design_id: design.design_id, graph: serialize() }); }
-        else if (act === "autolayout") autoLayout();
+        else if (act === "autolayout") { if (LAYOUT) post({ type: "auto_layout" }); else autoLayout(); }
         else if (act === "undo") undo();
         else if (act === "redo") redo();
         else if (act === "group") makeGroup();

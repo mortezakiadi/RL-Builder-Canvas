@@ -469,12 +469,29 @@
           title: label, flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
       }));
     });
+    // Put connected parts close together: inside each row or column of slots, swap two parts
+    // whenever that makes the lines shorter, until no swap helps. Parts stay in their frames.
+    const slotGroups = [(m.external || []).map(o => o.id), (m.aws || []).map(o => o.id), addonIds, cfgIds,
+      ...Object.values(poolMembers).map(list => list.slice(1))].filter(g => g.length > 1);
+    const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+    const lineLength = () => edges.reduce((acc, e) => { const a = byId[e.source.node], b = byId[e.target.node];
+      return acc + Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }, 0);
+    for (let pass = 0, better = true; better && pass < 6; pass++) {
+      better = false;
+      slotGroups.forEach(g => {
+        for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+          const a = byId[g[i]], b = byId[g[j]], before = lineLength();
+          [a.x, b.x, a.y, b.y] = [b.x, a.x, b.y, a.y];
+          if (lineLength() < before - 1) better = true; else [a.x, b.x, a.y, b.y] = [b.x, a.x, b.y, a.y];
+        }
+      });
+    }
     // what you arranged before
     const L = layout || {};
     nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) ["x", "y", "label", "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
     edges.forEach((e, i) => { const s = (L.edges || {})[e.id]; if (!s) return;
       const { id, source, target, ...rest } = s; Object.assign(e, rest);
-      if (source && source.side) e.source.side = source.side; if (target && target.side) e.target.side = target.side; });
+      ["side", "side_user", "along"].forEach(k => { if (source && source[k] !== undefined) e.source[k] = source[k]; if (target && target[k] !== undefined) e.target[k] = target[k]; }); });
     groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
     const nameOf = Object.fromEntries(nodes.map(n => [n.id, n.label]));
     return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [],

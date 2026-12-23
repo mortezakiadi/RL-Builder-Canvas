@@ -837,6 +837,14 @@
     if (m.type === "ready") { infraReady = true; if (infraDoc) infraSend("load", infraDoc); }
     if (m.type === "graph_changed" && m.graph && infraKey) saveInfraLayout(infraKey, RLInfraDiagram.layoutOf(m.graph));
     if (m.type === "reset_layout" && infraKey) { saveInfraLayout(infraKey, null); drawInfraView(); }
+    // Auto-layout: place the parts again for the shortest lines, keep the colours and labels you set.
+    if (m.type === "auto_layout" && infraKey) {
+      const lay = infraLayouts()[infraKey] || { nodes: {}, edges: {}, groups: {} };
+      Object.values(lay.nodes || {}).forEach(n => { delete n.x; delete n.y; });
+      Object.values(lay.edges || {}).forEach(e => { delete e.waypoints; delete e.waypoint; delete e.user_routed;
+        ["source", "target"].forEach(k => { if (e[k]) { delete e[k].side; delete e[k].side_user; delete e[k].along; } }); });
+      saveInfraLayout(infraKey, lay); drawInfraView();
+    }
     if (m.type === "open_file" && m.file) openDeploy(m.file);
   });
   function drawInfraView() {
@@ -845,7 +853,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=47";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=48";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

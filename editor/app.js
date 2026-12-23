@@ -55,7 +55,7 @@
   const $ = (id) => document.getElementById(id);
   const svg = $("scene"), vp = $("viewport");
   // The selected line's handles sit above the parts, so a port circle never covers a round end.
-  const nodesLayer = $("nodes-layer"), edgesLayer = $("edges-layer"), wireLayer = $("wire-layer"), handlesLayer = $("edge-handles-layer");
+  const nodesLayer = $("nodes-layer"), edgesLayer = $("edges-layer"), wireLayer = $("wire-layer"), handlesLayer = $("edge-handles-layer"), chipsLayer = $("group-chips-layer");
   const groupsLayer = $("groups-layer"), calloutsLayer = $("callouts-layer");
 
   // ---- bridge ----
@@ -334,7 +334,7 @@
     vp.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.zoom})`);
     $("zoom-label").textContent = Math.round(v.zoom * 100) + "%";
   }
-  function render() { handlesLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
+  function render() { handlesLayer.innerHTML = ""; chipsLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
 
   // ---- "×N Layers" grouping boxes (Raschka-style) ----
   // A group draws a pale rounded box around its member nodes; the box auto-fits
@@ -398,6 +398,40 @@
     const [r, g, b] = [0, 2, 4].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
   }
+  // Where a box's title chip goes. gr.label_at = {edge: top|bottom|left|right, t: 0..1 along that edge}.
+  const LABEL_PRESETS = { "top left": ["top", 0], "top middle": ["top", 0.5], "top right": ["top", 1], "bottom left": ["bottom", 0], "bottom middle": ["bottom", 0.5], "bottom right": ["bottom", 1] };
+  function labelAt(gr) {
+    if (gr.label_at) return gr.label_at;
+    const p = LABEL_PRESETS[gr.label_pos || "top left"] || LABEL_PRESETS["top left"]; return { edge: p[0], t: p[1] };
+  }
+  function chipXY(gr, b, chipW) {
+    const { edge, t } = labelAt(gr), W = b.maxX - b.minX, H = b.maxY - b.minY;
+    if (edge === "left" || edge === "right") return [(edge === "left" ? b.minX : b.maxX) - chipW / 2, b.minY + 10 + t * Math.max(0, H - 42)];
+    return [b.minX + 10 + t * Math.max(0, W - 20 - chipW), (edge === "bottom" ? b.maxY : b.minY) - 11];
+  }
+  // Drag a title chip: it slides to the nearest edge under the pointer. A click without a drag selects the box.
+  function startLabelDrag(groupId, ev0) {
+    const gr = (design.groups || []).find(g => g.id === groupId); if (!gr) return;
+    selectGroup(groupId); if (readonly) return;
+    ev0.stopPropagation(); ev0.preventDefault();
+    const s0 = { x: ev0.clientX, y: ev0.clientY }; let moved = false;
+    const mv = (ev) => {
+      if (!moved && Math.abs(ev.clientX - s0.x) + Math.abs(ev.clientY - s0.y) < 4) return;
+      moved = true;
+      const b = groupBounds(gr); if (!b) return;
+      const w = screenToWorld(ev.clientX, ev.clientY);
+      const d = { top: Math.abs(w.y - b.minY), bottom: Math.abs(w.y - b.maxY), left: Math.abs(w.x - b.minX), right: Math.abs(w.x - b.maxX) };
+      const edge = Object.keys(d).reduce((a, k) => (d[k] < d[a] ? k : a), "top");
+      const chipW = Math.min(200, 14 + (gr.label || "×N Layers").length * 7);
+      const t = (edge === "top" || edge === "bottom")
+        ? (w.x - chipW / 2 - b.minX - 10) / Math.max(1, b.maxX - b.minX - 20 - chipW)
+        : (w.y - 11 - b.minY - 10) / Math.max(1, b.maxY - b.minY - 42);
+      gr.label_at = { edge, t: Math.round(Math.min(1, Math.max(0, t)) * 100) / 100 }; delete gr.label_pos;
+      render();
+    };
+    const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) { renderProps(); emitChange(); } };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  }
   function renderGroups() {
     groupsLayer.innerHTML = "";
     (design.groups || []).forEach(gr => {
@@ -411,19 +445,24 @@
       // Title chip (top-left) — the clickable handle for selecting the group.
       const label = gr.label || "×N Layers";
       const chipW = Math.min(200, 14 + label.length * 7);
-      // The title sits where the user put it: a corner or the middle of the top or bottom edge.
-      const pos = gr.label_pos || "top left";
-      const cx0 = /right/.test(pos) ? maxX - 10 - chipW : /middle/.test(pos) ? (minX + maxX - chipW) / 2 : minX + 10;
-      const cy0 = /bottom/.test(pos) ? maxY - 11 : minY - 11;
+      // The title sits where the user dragged it: on any of the four edges, anywhere along it.
+      const [cx0, cy0] = chipXY(gr, b, chipW);
+      // The dashed border itself is the handle that moves the whole box.
+      const frame = rect(minX, minY, maxX - minX, maxY - minY, "group-frame-hit");
+      frame.setAttribute("rx", 14); frame.dataset.group = gr.id; frame.dataset.role = "group-move";
+      const ft = document.createElementNS(svg.namespaceURI, "title"); ft.textContent = "Drag the border to move the box with everything inside it"; frame.appendChild(ft);
+      g.appendChild(frame);
       const chip = rect(cx0, cy0, chipW, 22, "group-chip");
       if (gr.color) chip.style.fill = gr.color;
       chip.setAttribute("rx", 7); chip.dataset.group = gr.id;
-      const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box (then Delete removes it with everything inside). Drag to move it."; chip.appendChild(ct);
+      const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box. Drag the title to another spot on the border; drag the border to move the whole box."; chip.appendChild(ct);
       const t = text(cx0 + chipW / 2, cy0 + 15, label, "group-chip-txt", "middle");
       t.dataset.group = gr.id;
       // A coloured chip gets white or near-black text, whichever reads better on that colour.
       if (gr.color) t.style.fill = isDark(gr.color) ? "#ffffff" : "#0f172a";
-      g.appendChild(chip); g.appendChild(t);
+      // Titles sit above the lines and parts, so a line running past never hides or blocks one.
+      const cg = document.createElementNS(svg.namespaceURI, "g"); cg.appendChild(chip); cg.appendChild(t);
+      chipsLayer.appendChild(cg);
       groupsLayer.appendChild(g);
       // A selected box gets square handles on its corners and edges: drag one to resize the box.
       if (selectedGroup === gr.id && !readonly) {
@@ -1163,10 +1202,11 @@
     });
     // delegated interactions
     nodesLayer.addEventListener("mousedown", onNodeLayerDown);
-    groupsLayer.addEventListener("mousedown", (e) => {
+    [groupsLayer, chipsLayer].forEach(layer => layer.addEventListener("mousedown", (e) => {
       const gEl = e.target.closest("[data-group]");
+      if (gEl && gEl.classList.contains("group-chip")) { startLabelDrag(gEl.dataset.group, e); return; }
       if (gEl) { selectGroup(gEl.dataset.group); e.stopPropagation(); startGroupDrag(gEl.dataset.group, e); }
-    });
+    }));
     calloutsLayer.addEventListener("mousedown", (e) => {
       const cEl = e.target.closest("[data-callout]");
       if (cEl) { startCalloutDrag(cEl.dataset.callout, e); }
@@ -1738,8 +1778,8 @@
       gr.label = v; render(); emitChange(); return true;
     }));
     body.appendChild(fieldColor("Colour", gr.color || "#64748b", v => { gr.color = v; render(); emitChange(); }));
-    body.appendChild(fieldSelect("Title position", ["top left", "top middle", "top right", "bottom left", "bottom middle", "bottom right"], gr.label_pos || "top left",
-      v => { gr.label_pos = v; render(); emitChange(); }));
+    body.appendChild(fieldSelect("Title position", ["where I dragged it", ...Object.keys(LABEL_PRESETS)], gr.label_at ? "where I dragged it" : (gr.label_pos || "top left"),
+      v => { if (v === "where I dragged it") return; gr.label_pos = v; delete gr.label_at; render(); emitChange(); }));
     if (gr.grow && Object.values(gr.grow).some(Boolean)) {
       const fit = document.createElement("button"); fit.className = "tb"; fit.style = "display:block;width:100%;margin:4px 0 8px";
       fit.textContent = "Fit the box to its parts again"; fit.onclick = () => { delete gr.grow; render(); renderProps(); emitChange(); };
@@ -1756,7 +1796,7 @@
     add.onclick = () => addToGroup(gr.id);
     body.appendChild(add);
     const tip = document.createElement("p"); tip.className = "muted"; tip.style = "font-size:11px";
-    tip.textContent = "Drag the box's title tab to move everything inside it. Drag the square handles on its edges to make it bigger.";
+    tip.textContent = "Drag the title to another spot on the box's border. Drag the dashed border to move the box with everything inside it. Drag the square handles to resize it.";
     body.appendChild(tip);
   }
   function renderCalloutProps(body, c) {

@@ -11,7 +11,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rl_catalog as rc  # noqa: E402
-import general_boxes as gbx  # noqa: E402
+try:
+    import general_boxes as gbx  # noqa: E402
+except ImportError:  # the RL Builder has no general building blocks
+    gbx = None
 from build_catalog import GENERAL_COLORS  # noqa: E402
 
 GENERAL_GLYPH = {"g_frozen_base": "lock", "g_prefix_vectors": "layers", "g_teacher": "lock", "g_student": "brain", "g_distill_loss": "scale",
@@ -77,12 +80,12 @@ def main():
                f'<rect x="0" y="0" width="24" height="24" rx="6" fill="{colors[c["category"]]}"/>{g}</svg>')
         with open(os.path.join(ICONS, c["id"] + ".svg"), "w") as f:
             f.write(svg)
-    for (gid, _name, catg, _desc, _role) in gbx.INTERNAL:
+    for (gid, _name, catg, _desc, _role) in (gbx.INTERNAL if gbx else []):
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
                f'<rect x="0" y="0" width="24" height="24" rx="6" fill="{GENERAL_COLORS[catg]}"/>{GLYPHS[GENERAL_GLYPH[gid]]}</svg>')
         with open(os.path.join(ICONS, gid + ".svg"), "w") as f:
             f.write(svg)
-    print(f"wrote {len(rc.COMPONENTS) + len(gbx.INTERNAL)} icons")
+    print(f"wrote {len(rc.COMPONENTS) + (len(gbx.INTERNAL) if gbx else 0)} icons")
 
 
 if __name__ == "__main__":

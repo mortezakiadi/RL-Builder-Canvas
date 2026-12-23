@@ -27,9 +27,17 @@ sys.path.insert(0, HERE)
 import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
 import rl_lessons as rlz  # noqa: E402
-import general_boxes as gbx  # noqa: E402
-import general_lessons_a as gla  # noqa: E402
-import general_lessons_b as glb  # noqa: E402
+# The RL Builder carries only the RL palettes. The general AI building blocks live in the
+# AI Builder Canvas (github.com/mortezakiadi/AI-Builder-Canvas); this build includes them only
+# when their source files are present.
+try:
+    import general_boxes as gbx  # noqa: E402
+    import general_lessons_a as gla  # noqa: E402
+    import general_lessons_b as glb  # noqa: E402
+    GENERAL = os.path.exists(os.path.join(HERE, "base", "components.json"))
+except ImportError:
+    gbx = gla = glb = None
+    GENERAL = False
 import greek as gk  # noqa: E402
 import rl_concepts as rcn  # noqa: E402
 import re  # noqa: E402
@@ -180,7 +188,7 @@ def build_concepts(by_id, concept_paths, scenario_ids):
             pid = m.group(1) or m.group(2)
             if pid in order:
                 continue
-            base = dict(rlz.PIECES.get(pid) or gla.GP.get(pid) or {})
+            base = dict(rlz.PIECES.get(pid) or (gla.GP.get(pid) if gla else None) or {})
             base.update(c2.get("parts", {}).get(pid, {}))
             if not all(k in base for k in ("tex", "color", "name")):
                 fail(f"concept {c['id']}: piece {pid} needs tex, color and name")
@@ -207,7 +215,7 @@ def build_lessons(by_id, patterns, base_composites=None, base_paths=None, contai
     """Resolve each lesson's pieces and add where the part sits in the scenarios."""
     out = {}
     marker = re.compile(r"\[\[(\w+)\]\]|\{\{(\w+):")
-    general = {**gla.G, **glb.G}
+    general = {**gla.G, **glb.G} if GENERAL else {}
     every = {**{k: (v, False) for k, v in rlz.L.items()}, **{k: (v, True) for k, v in general.items()}}
     for c in by_id.values():
         if c.get("general") and c["id"] not in general:
@@ -225,7 +233,7 @@ def build_lessons(by_id, patterns, base_composites=None, base_paths=None, contai
         parts = {}
         for pid in ids:
             base = dict(rlz.PIECES.get(pid, {}))
-            if is_general:
+            if is_general and gla:
                 base.update(gla.GP.get(pid, {}))
             base.update(ls.get("parts", {}).get(pid, {}))
             if "tex" not in base or "color" not in base or "name" not in base:
@@ -351,15 +359,15 @@ def build_infra():
 def main():
     os.makedirs(OUT, exist_ok=True)
     n_infra = build_infra()
-    base_components = [c for c in load("components.json") if c["id"] not in REMOVED]
+    base_components = [c for c in load("components.json") if c["id"] not in REMOVED] if GENERAL else []
     for c in base_components:
         c["related"] = [r for r in c.get("related", []) if r not in REMOVED]
         c["general"] = True
     rl_components = rc.COMPONENTS
-    for (gid, name, catg, desc, _role) in gbx.INTERNAL:
+    for (gid, name, catg, desc, _role) in (gbx.INTERNAL if GENERAL else []):
         base_components.append({"id": gid, "display_name": name, "category": catg, "description": desc, "icon": f"icons/{gid}.svg",
                                 "ports": [], "related": [], "is_container": False, "general": True, "internal": True, "params": []})
-    for gid in gbx.NEW_BOXES:
+    for gid in (gbx.NEW_BOXES if GENERAL else {}):
         next(c for c in base_components if c["id"] == gid)["is_container"] = True
     ids = [c["id"] for c in base_components + rl_components]
     dup = {i for i in ids if ids.count(i) > 1}
@@ -406,9 +414,9 @@ def main():
         return i in allow.get(o, [])
 
     # containers / composites / paths from the base, minus removed items
-    containers = {k: v for k, v in load("containers.json").items() if k not in REMOVED}
+    containers = {k: v for k, v in load("containers.json").items() if k not in REMOVED} if GENERAL else {}
     # General containers: same box format as the trainers, with a role per part.
-    internal_role = {gid: role for (gid, _n, _c, _d, role) in gbx.INTERNAL}
+    internal_role = {gid: role for (gid, _n, _c, _d, role) in (gbx.INTERNAL if GENERAL else [])}
     for cid, spec in list(containers.items()):
         allowed = {s["name"]: s["allowed_types"] for s in spec.get("slots", [])}
         kids = [{"ref": ch["ref"], "type_id": ch["type_id"], "role": gbx.ROLE_OF.get(ch["type_id"], "trainable"),
@@ -419,7 +427,7 @@ def main():
             rels.append({"from": e["from"], "to": e["to"], "kind": "skip" if e["to_port"] == "in_skip" else "flow",
                          "label": "skip: adds the block's input back" if e["to_port"] == "in_skip" else gbx.PORT_WORDS.get(ptype, ptype.replace("_", " "))})
         containers[cid] = {**spec, "rl": True, "children": kids, "relations": rels, "port_slots": {}, "title": gbx.TITLES.get(cid, "Inside, in order:")}
-    for cid, nb in gbx.NEW_BOXES.items():
+    for cid, nb in (gbx.NEW_BOXES.items() if GENERAL else []):
         containers[cid] = {"display_name": by_id[cid]["display_name"], "rl": True, "edges": [], "slots": [], "port_slots": {}, "title": "Inside:",
                            "children": [{"ref": r, "type_id": t, "role": internal_role[t], "allowed": [t]} for (r, t) in nb["children"]],
                            "relations": [{"from": a, "to": b, "kind": k, "label": l} for (a, b, k, l) in nb["relations"]]}
@@ -444,9 +452,9 @@ def main():
                            "edges": [], "relations": box["relations"], "port_slots": box["port_slots"],
                            "slots": [{"name": ch["ref"], "allowed_types": ch["allowed"]} for ch in box["children"] if len(ch["allowed"]) > 1]}
     base_composites = {k: v for k, v in load("composites.json").items()
-                       if not ({n["type_id"] for n in v["nodes"]} & REMOVED)}
-    base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)]
-    examples = {k: v for k, v in load("data_examples.json").items() if k not in REMOVED}
+                       if not ({n["type_id"] for n in v["nodes"]} & REMOVED)} if GENERAL else {}
+    base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)] if GENERAL else []
+    examples = {k: v for k, v in load("data_examples.json").items() if k not in REMOVED} if GENERAL else {}
     examples.update(RL_EXAMPLES)
 
     # scenarios -> patterns + guided paths
@@ -546,7 +554,8 @@ def main():
         if c["category"] not in seen:
             seen.add(c["category"])
             groups.append({"name": c["category"], "color": GENERAL_COLORS.get(c["category"], "#94a3b8"), "blurb": "", "rl": False})
-    groups.append({"name": "Composites", "color": "#94a3b8", "blurb": "General AI composites from the original canvas.", "rl": False, "composites": True})
+    if GENERAL:
+        groups.append({"name": "Composites", "color": "#94a3b8", "blurb": "General AI composites from the original canvas.", "rl": False, "composites": True})
 
     for g in rc.RL_GROUPS:
         if not any(c["category"] == g[0] for c in rl_components):
@@ -558,7 +567,7 @@ def main():
     write("containers.json", containers)
     write("data_examples.json", examples)
     write("guided_paths.json", paths + base_paths)
-    write("must_have_rules.json", load("must_have_rules.json"))
+    write("must_have_rules.json", load("must_have_rules.json") if GENERAL else [])
     write("palette_groups.json", groups)
     write("frameworks.json", rc.FRAMEWORKS)
     write("stages.json", rc.STAGES)

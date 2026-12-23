@@ -297,7 +297,6 @@ test("questions find the right concept, even with typos", () => {
     "why does my model give the same answer to everything": "entropy_collapse", "what is the KL penalty": "kl_reference", "PRM vs ORM": "prm_orm" };
   for (const [q, id] of Object.entries(cases)) assert.equal((A.ask(q, concepts, cat).concepts[0] || {}).id, id, q);
   assert.deepEqual(A.ask("what is a vector store", concepts, cat).concepts, []);
-  assert.ok(A.ask("what is a vector store", concepts, cat).icons.includes("vector_store"));
   for (const c of concepts) {
     if (c.path) for (const st of c.path.steps.filter(s => s.action === "add")) assert.ok(cat.components[st.type_id], `${c.id}: ${st.type_id}`);
     const html = require("../host/lesson.js").renderFormula(require("../vendor/katex/katex.min.js"), c);

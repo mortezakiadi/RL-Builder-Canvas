@@ -334,7 +334,7 @@
     vp.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.zoom})`);
     $("zoom-label").textContent = Math.round(v.zoom * 100) + "%";
   }
-  function render() { renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
+  function render() { handlesLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
 
   // ---- "×N Layers" grouping boxes (Raschka-style) ----
   // A group draws a pale rounded box around its member nodes; the box auto-fits
@@ -344,11 +344,18 @@
   // Bounding rect of a group's box (members' extent + padding), or null if empty.
   // Also wraps the break points of edges internal to the group, so re-routing a
   // line outside the box makes the box grow to contain it.
-  function groupBounds(gr) {
+  // A box fits around its parts, around any box nested inside it, plus the extra size
+  // the user dragged it to (gr.grow: pixels added on each side, never below the fit).
+  function groupBounds(gr, depth = 0) {
     const ids = new Set(gr.node_ids || []);
     const members = [...ids].map(nodeById).filter(Boolean);
     if (!members.length) return null;
     const xs = [], ys = [];
+    if (depth < 6) (design.groups || []).forEach(g2 => {
+      if (g2 === gr || !(g2.node_ids || []).length || g2.node_ids.length >= ids.size || !g2.node_ids.every(id => ids.has(id))) return;
+      const b2 = groupBounds(g2, depth + 1); if (!b2) return;
+      xs.push(b2.minX - 4, b2.maxX + 4); ys.push(b2.minY - 16, b2.maxY + 4);
+    });
     members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + NODE_H + boxHeight(n)); });
     design.edges.forEach(e => {
       if (ids.has(e.source.node) && ids.has(e.target.node)) {
@@ -356,11 +363,12 @@
       }
     });
     const pad = gr.pad != null ? gr.pad : GROUP_PAD, top = gr.pad != null ? gr.pad + 14 : GROUP_PAD_TOP;
+    const g = gr.grow || {};
     return {
-      minX: Math.min(...xs) - pad,
-      minY: Math.min(...ys) - top,
-      maxX: Math.max(...xs) + pad,
-      maxY: Math.max(...ys) + pad,
+      minX: Math.min(...xs) - pad - (g.left || 0),
+      minY: Math.min(...ys) - top - (g.top || 0),
+      maxX: Math.max(...xs) + pad + (g.right || 0),
+      maxY: Math.max(...ys) + pad + (g.bottom || 0),
     };
   }
   // The topmost group box containing a world point, if any.
@@ -403,17 +411,46 @@
       // Title chip (top-left) — the clickable handle for selecting the group.
       const label = gr.label || "×N Layers";
       const chipW = Math.min(200, 14 + label.length * 7);
-      const chip = rect(minX + 10, minY - 11, chipW, 22, "group-chip");
+      // The title sits where the user put it: a corner or the middle of the top or bottom edge.
+      const pos = gr.label_pos || "top left";
+      const cx0 = /right/.test(pos) ? maxX - 10 - chipW : /middle/.test(pos) ? (minX + maxX - chipW) / 2 : minX + 10;
+      const cy0 = /bottom/.test(pos) ? maxY - 11 : minY - 11;
+      const chip = rect(cx0, cy0, chipW, 22, "group-chip");
       if (gr.color) chip.style.fill = gr.color;
       chip.setAttribute("rx", 7); chip.dataset.group = gr.id;
       const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box (then Delete removes it with everything inside). Drag to move it."; chip.appendChild(ct);
-      const t = text(minX + 10 + chipW / 2, minY + 4, label, "group-chip-txt", "middle");
+      const t = text(cx0 + chipW / 2, cy0 + 15, label, "group-chip-txt", "middle");
       t.dataset.group = gr.id;
       // A coloured chip gets white or near-black text, whichever reads better on that colour.
       if (gr.color) t.style.fill = isDark(gr.color) ? "#ffffff" : "#0f172a";
       g.appendChild(chip); g.appendChild(t);
       groupsLayer.appendChild(g);
+      // A selected box gets square handles on its corners and edges: drag one to resize the box.
+      if (selectedGroup === gr.id && !readonly) {
+        const hx = { left: minX, centre: (minX + maxX) / 2, right: maxX }, hy = { top: minY, centre: (minY + maxY) / 2, bottom: maxY };
+        [["left", "top"], ["right", "top"], ["left", "bottom"], ["right", "bottom"], ["centre", "top"], ["centre", "bottom"], ["left", "centre"], ["right", "centre"]].forEach(([sx, sy]) => {
+          const h = rect(hx[sx] - 5, hy[sy] - 5, 10, 10, "group-resize");
+          h.dataset.role = "group-resize"; h.dataset.group = gr.id; h.dataset.hx = sx; h.dataset.hy = sy;
+          h.style.cursor = sx === "centre" ? "ns-resize" : sy === "centre" ? "ew-resize" : ((sx === "left") === (sy === "top") ? "nwse-resize" : "nesw-resize");
+          const tt = document.createElementNS(svg.namespaceURI, "title"); tt.textContent = "Drag to resize the box"; h.appendChild(tt);
+          handlesLayer.appendChild(h);
+        });
+      }
     });
+  }
+  // Drag a box's handle: grow or shrink that side. A box never gets smaller than its parts.
+  function startGroupResize(groupId, hxs, hys, ev0) {
+    const gr = (design.groups || []).find(g => g.id === groupId); if (!gr || readonly) return;
+    ev0.stopPropagation(); ev0.preventDefault();
+    const w0 = screenToWorld(ev0.clientX, ev0.clientY), g0 = { left: 0, top: 0, right: 0, bottom: 0, ...(gr.grow || {}) };
+    const mv = (ev) => {
+      const w = screenToWorld(ev.clientX, ev.clientY), dx = w.x - w0.x, dy = w.y - w0.y, g = { ...g0 };
+      if (hxs === "left") g.left = Math.max(0, Math.round(g0.left - dx)); if (hxs === "right") g.right = Math.max(0, Math.round(g0.right + dx));
+      if (hys === "top") g.top = Math.max(0, Math.round(g0.top - dy)); if (hys === "bottom") g.bottom = Math.max(0, Math.round(g0.bottom + dy));
+      gr.grow = g; render();
+    };
+    const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); emitChange(); };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   }
 
   // ---- side detail callouts (dashed leader line → detail box) ----
@@ -823,8 +860,19 @@
       return { type_id: tid, name: c ? c.display_name : tid };
     });
   }
+  // One arrow-head marker per line colour, made the first time that colour is used.
+  function arrowFor(color) {
+    const id = "arrow-" + String(color).replace(/[^a-z0-9]/gi, "_");
+    if (!document.getElementById(id)) {
+      const m = document.createElementNS(svg.namespaceURI, "marker");
+      [["id", id], ["viewBox", "0 0 10 10"], ["refX", "9"], ["refY", "5"], ["markerWidth", "7"], ["markerHeight", "7"], ["orient", "auto-start-reverse"]].forEach(([k, v]) => m.setAttribute(k, v));
+      const pth = document.createElementNS(svg.namespaceURI, "path"); pth.setAttribute("d", "M0,0 L10,5 L0,10 z"); pth.style.fill = color;
+      m.appendChild(pth); svg.querySelector("defs").appendChild(m);
+    }
+    return id;
+  }
   function renderEdges() {
-    edgesLayer.innerHTML = ""; handlesLayer.innerHTML = "";
+    edgesLayer.innerHTML = "";
     routePath.boxes = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: nodeH(n) }));
     let lane = 0;
     design.edges.forEach(e => {
@@ -855,6 +903,7 @@
       // Apply styling as INLINE style props (not presentation attributes) so they
       // win over the .edge stylesheet rule. Selected edges show the accent color.
       path.style.stroke = sel ? "var(--accent)" : (flow.includes("flowing") ? "#f59e0b" : (style.color || "#94a3b8"));
+      path.style.markerEnd = `url(#${arrowFor(path.style.stroke)})`;  // the arrow head takes the line's colour
       path.style.strokeWidth = String(style.weight || 2);
       if (flow.includes("flowing")) { path.style.strokeDasharray = "10 7"; path.style.strokeWidth = "3"; }
       else if (style.pattern === "dashed") path.style.strokeDasharray = "7 5";
@@ -1124,6 +1173,7 @@
     });
     [edgesLayer, handlesLayer].forEach(layer => layer.addEventListener("mousedown", (e) => {
       const role = e.target.dataset && e.target.dataset.role;
+      if (role === "group-resize") { startGroupResize(e.target.dataset.group, e.target.dataset.hx, e.target.dataset.hy, e); return; }
       if (role === "edge-handle") { startEdgeHandleDrag(e.target.dataset.edge, Number(e.target.dataset.wpindex), e); return; }
       if (role === "edge-end") { startEdgeEndDrag(e.target.dataset.edge, e.target.dataset.end, e); return; }
       if (role === "edge-add") { startEdgeHandleDragInsert(e.target.dataset.edge, Number(e.target.dataset.seg), e); return; }
@@ -1688,6 +1738,13 @@
       gr.label = v; render(); emitChange(); return true;
     }));
     body.appendChild(fieldColor("Colour", gr.color || "#64748b", v => { gr.color = v; render(); emitChange(); }));
+    body.appendChild(fieldSelect("Title position", ["top left", "top middle", "top right", "bottom left", "bottom middle", "bottom right"], gr.label_pos || "top left",
+      v => { gr.label_pos = v; render(); emitChange(); }));
+    if (gr.grow && Object.values(gr.grow).some(Boolean)) {
+      const fit = document.createElement("button"); fit.className = "tb"; fit.style = "display:block;width:100%;margin:4px 0 8px";
+      fit.textContent = "Fit the box to its parts again"; fit.onclick = () => { delete gr.grow; render(); renderProps(); emitChange(); };
+      body.appendChild(fit);
+    }
     if (gr.info && gr.info.length) { const inf = document.createElement("div"); inf.className = "node-info"; inf.innerHTML = gr.info.map(l => `<div>${escapeHtml(l)}</div>`).join(""); body.appendChild(inf); }
     renderCode(body, gr.code);
     const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
@@ -1699,7 +1756,7 @@
     add.onclick = () => addToGroup(gr.id);
     body.appendChild(add);
     const tip = document.createElement("p"); tip.className = "muted"; tip.style = "font-size:11px";
-    tip.textContent = "Drag the box's title tab to move everything inside it.";
+    tip.textContent = "Drag the box's title tab to move everything inside it. Drag the square handles on its edges to make it bigger.";
     body.appendChild(tip);
   }
   function renderCalloutProps(body, c) {

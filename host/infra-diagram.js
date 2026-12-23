@@ -492,7 +492,7 @@
     edges.forEach((e, i) => { const s = (L.edges || {})[e.id]; if (!s) return;
       const { id, source, target, ...rest } = s; Object.assign(e, rest);
       ["side", "side_user", "along"].forEach(k => { if (source && source[k] !== undefined) e.source[k] = source[k]; if (target && target[k] !== undefined) e.target[k] = target[k]; }); });
-    groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
+    groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color", "label_pos", "grow"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
     const nameOf = Object.fromEntries(nodes.map(n => [n.id, n.label]));
     return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [],
       legend: legend.map(x => ({ ...x, fromName: nameOf[x.from], toName: nameOf[x.to], color: colors[x.kind] || colors.data, pattern: PATTERN[x.kind] || "solid" })) };
@@ -502,7 +502,7 @@
     const out = { nodes: {}, edges: {}, groups: {} };
     (doc.nodes || []).forEach(n => { out.nodes[n.id] = { x: n.x, y: n.y, label: n.label, color: n.color, text_style: n.text_style }; });
     (doc.edges || []).forEach(e => { out.edges[e.id] = JSON.parse(JSON.stringify(e)); });
-    (doc.groups || []).forEach(g => { out.groups[g.id] = { label: g.label, color: g.color }; });
+    (doc.groups || []).forEach(g => { out.groups[g.id] = { label: g.label, color: g.color, label_pos: g.label_pos, grow: g.grow }; });
     return out;
   }
   return { render, mount, toCanvas, layoutOf };

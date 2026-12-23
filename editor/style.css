@@ -366,3 +366,5 @@ path.edge.flowing.rev { animation-direction: reverse; }
 
 /* Dragging on the canvas must not select the part names as text. */
 #scene text { user-select: none; -webkit-user-select: none; }
+.group-resize { fill: #ffffff; stroke: var(--accent); stroke-width: 1.5; }
+.group-resize:hover { fill: var(--accent); }

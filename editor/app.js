@@ -383,6 +383,13 @@
     }
     return false;
   }
+  // True when a #rgb / #rrggbb colour is dark (relative luminance below 0.45).
+  function isDark(hex) {
+    let h = String(hex || "").replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join("");
+    if (!/^[0-9a-f]{6}/i.test(h)) return false;
+    const [r, g, b] = [0, 2, 4].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
+  }
   function renderGroups() {
     groupsLayer.innerHTML = "";
     (design.groups || []).forEach(gr => {
@@ -402,6 +409,8 @@
       const ct = document.createElementNS(svg.namespaceURI, "title"); ct.textContent = "Click to select this box (then Delete removes it with everything inside). Drag to move it."; chip.appendChild(ct);
       const t = text(minX + 10 + chipW / 2, minY + 4, label, "group-chip-txt", "middle");
       t.dataset.group = gr.id;
+      // A coloured chip gets white or near-black text, whichever reads better on that colour.
+      if (gr.color) t.style.fill = isDark(gr.color) ? "#ffffff" : "#0f172a";
       g.appendChild(chip); g.appendChild(t);
       groupsLayer.appendChild(g);
     });

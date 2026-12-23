@@ -814,12 +814,14 @@
   }
   function renderEdges() {
     edgesLayer.innerHTML = ""; handlesLayer.innerHTML = "";
+    routePath.boxes = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: nodeH(n) }));
     let lane = 0;
     design.edges.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node);
       if (!s || !t) return;
       autoSides(e, s, t);
       routePath.tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
+      routePath.sBox = { x: s.x, y: s.y, w: NODE_W, h: nodeH(s) };
       const a = portPos(s, e.source.port, e.source.side), b = portPos(t, e.target.port, e.target.side);
       const style = e.style || FLOW_STYLE[e.flow_type || "data"];
       const sel = selectedEdge === e.id;
@@ -827,10 +829,10 @@
       const wps = edgeWaypoints(e);
       const path = document.createElementNS(svg.namespaceURI, "path");
       const looping = !wps.length && a.side === "right" && b.side === "left" && b.x < a.x - 20 && Math.abs(b.y - a.y) < NODE_H * 1.2;
+      // Straight-cornered lines, loops back included, go through the router, which keeps them out from under the parts.
       const d = wps.length ? routePath(a, b, style.shape, wps)
-        : (looping || (backward && a.side === "right")) ? loopPath(a, b, s, t, lane++)
-        : (backward && style.shape === "curved") ? sideBow(a, b, lane++)
-        : backward ? sideLoop(a, b, lane++) : routePath(a, b, style.shape, null, a.side);
+        : style.shape !== "curved" ? routePath(a, b, "orthogonal", null, a.side)
+        : (looping || backward) ? sideBow(a, b, lane++) : routePath(a, b, style.shape, null, a.side);
       path.setAttribute("d", d);
       let flow = "";
       if (highlight) {
@@ -930,29 +932,60 @@
   }
   // Right-angle path that leaves a through its side and enters b through its side,
   // with a short straight stub at each end so arrows always point into the part.
+  // It tries routes with one, two and three corners and keeps the one that passes
+  // under no part (its own two parts count most), then the shortest with fewest corners.
   function orthoPath(a, b, sa, sb, sBox, tBox) {
     const D = { right: [1, 0], left: [-1, 0], top: [0, -1], bottom: [0, 1] };
-    const [ax, ay] = D[sa] || D.right, [bx, by] = D[sb] || D.left, S = 18;
+    const [ax, ay] = D[sa] || D.right, [bx, by] = D[sb] || D.left, S = 18, G = 18;
     const p1 = { x: a.x + ax * S, y: a.y + ay * S }, p2 = { x: b.x + bx * S, y: b.y + by * S };
-    const pts = [a, p1];
-    const horizA = ax !== 0, horizB = bx !== 0;
-    if (horizA && horizB) { const mx = (ax > 0) === (p2.x >= p1.x) ? (p1.x + p2.x) / 2 : (ax > 0 ? Math.max(p1.x, p2.x) : Math.min(p1.x, p2.x)); pts.push({ x: mx, y: p1.y }, { x: mx, y: p2.y }); }
-    else if (!horizA && !horizB) { const my = (ay > 0) === (p2.y >= p1.y) ? (p1.y + p2.y) / 2 : (ay > 0 ? Math.max(p1.y, p2.y) : Math.min(p1.y, p2.y)); pts.push({ x: p1.x, y: my }, { x: p2.x, y: my }); }
-    else if (horizA) {
-      // Leave sideways, enter from top or bottom. If the last leg would run back
-      // against the entry direction, go round the target part first.
-      if (tBox && Math.sign(p2.y - p1.y) === by && p2.y !== p1.y) {
-        const xc = ax > 0 ? Math.max(p1.x, tBox.x + tBox.w + 18) : Math.min(p1.x, tBox.x - 18);
-        pts.push({ x: xc, y: p1.y }, { x: xc, y: p2.y });
-      } else pts.push({ x: p2.x, y: p1.y });
-    } else {
-      // Leave up or down, enter from the left or right.
-      if (tBox && Math.sign(p2.x - p1.x) === bx && p2.x !== p1.x) {
-        const yc = ay < 0 ? Math.min(p1.y, tBox.y - 18) : Math.max(p1.y, tBox.y + tBox.h + 18);
-        pts.push({ x: p1.x, y: yc }, { x: p2.x, y: yc });
-      } else pts.push({ x: p1.x, y: p2.y });
+    const own = [sBox, tBox].filter(Boolean);
+    const others = (routePath.boxes || []).filter(r => !own.some(o => o.x === r.x && o.y === r.y));
+    const hitsBox = (u, v, r) => {
+      const x1 = Math.min(u.x, v.x), x2 = Math.max(u.x, v.x), y1 = Math.min(u.y, v.y), y2 = Math.max(u.y, v.y);
+      return x2 > r.x + 1 && x1 < r.x + r.w - 1 && y2 > r.y + 1 && y1 < r.y + r.h - 1;
+    };
+    const score = (mid) => {
+      const pts = [p1, ...mid, p2];
+      let own_ = 0, oth = 0, len = 0, bends = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const u = pts[i], v = pts[i + 1];
+        len += Math.abs(u.x - v.x) + Math.abs(u.y - v.y);
+        own.forEach(r => { if (hitsBox(u, v, r)) own_++; });
+        others.forEach(r => { if (hitsBox(u, v, r)) oth++; });
+      }
+      // Turning straight back over a stub hides the line on itself.
+      const f = pts.find(q => q.x !== p1.x || q.y !== p1.y);
+      const back1 = f && ((f.x - p1.x) * ax + (f.y - p1.y) * ay) < 0 && ((f.x - p1.x) * ay === 0 && (f.y - p1.y) * ax === 0);
+      const l = [...pts].reverse().find(q => q.x !== p2.x || q.y !== p2.y);
+      const back2 = l && ((l.x - p2.x) * bx + (l.y - p2.y) * by) < 0 && ((l.x - p2.x) * by === 0 && (l.y - p2.y) * bx === 0);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const u = pts[i - 1], q = pts[i], v = pts[i + 1];
+        if ((u.x === q.x) !== (q.x === v.x) || (u.y === q.y) !== (q.y === v.y)) bends++;
+      }
+      return own_ * 1000 + (back1 ? 800 : 0) + (back2 ? 800 : 0) + oth * 300 + len + bends * 30;
+    };
+    const chans = (boxes) => {
+      const X = new Set([p1.x, p2.x, (p1.x + p2.x) / 2]), Y = new Set([p1.y, p2.y, (p1.y + p2.y) / 2]);
+      boxes.forEach(r => { X.add(r.x - G); X.add(r.x + r.w + G); Y.add(r.y - G); Y.add(r.y + r.h + G); });
+      return [[...X], [...Y]];
+    };
+    const search = (X, Y) => {
+      const cands = [[{ x: p2.x, y: p1.y }], [{ x: p1.x, y: p2.y }]];
+      X.forEach(x => cands.push([{ x, y: p1.y }, { x, y: p2.y }]));
+      Y.forEach(y => cands.push([{ x: p1.x, y }, { x: p2.x, y }]));
+      X.forEach(x => Y.forEach(y => { cands.push([{ x: p1.x, y }, { x, y }, { x, y: p2.y }]); cands.push([{ x, y: p1.y }, { x, y }, { x: p2.x, y }]); }));
+      let best = null, bs = Infinity;
+      cands.forEach(c => { const sc = score(c); if (sc < bs) { bs = sc; best = c; } });
+      return [best, bs];
+    };
+    let [best, bs] = search(...chans(own));
+    if (bs >= 300) {
+      // Still under some other part: add the lanes beside the parts in the way and try again.
+      const inWay = others.filter(r => [p1, ...best, p2].some((u, i, arr) => i && hitsBox(arr[i - 1], u, r)));
+      const [b2, s2] = search(...chans([...own, ...inWay]));
+      if (s2 < bs) best = b2;
     }
-    pts.push(p2, b);
+    const pts = [a, p1, ...best, p2, b].filter((q, i, arr) => !i || q.x !== arr[i - 1].x || q.y !== arr[i - 1].y);
     return "M" + pts.map(p => `${Math.round(p.x)},${Math.round(p.y)}`).join(" L");
   }
   function routePath(a, b, shape, waypoints, srcSide) {
@@ -968,7 +1001,7 @@
       const dx = Math.abs(b.x - a.x) + 40;
       return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
     }
-    return orthoPath(a, b, srcSide, b.side, null, routePath.tBox);
+    return orthoPath(a, b, srcSide, b.side, routePath.sBox, routePath.tBox);
   }
   // A polyline through `points` with each interior corner rounded by radius r
   // (clamped to half the shorter adjacent segment). Straight runs stay straight.
@@ -1285,6 +1318,7 @@
     if (!wire) return;
     const w = screenToWorld(e.clientX, e.clientY);
     const p = $("live-wire");
+    routePath.sBox = routePath.tBox = null; routePath.boxes = [];  // a line still being drawn has no parts to avoid
     if (p) p.setAttribute("d", routePath(wire.from, { x: w.x, y: w.y }, "orthogonal", null, wire.side));
   }
   function onWireUp(e) {

@@ -304,8 +304,8 @@
         message: "Multi-turn tries with tool calls need veRL's Agent Loop. TRL's GRPO trains on single answers." });
       v.nodes.filter(n => n.type_id === "reward_shaping" && P(n, "potential_based") === false).forEach(n => out.push({ rule_id: "shaping_not_potential", severity: "warning", node_id: n.id,
         message: `${name(v, n)} is not potential-based, so its extra points can change which behaviour is best: the agent may learn to collect them instead of finishing the task.` }));
-      out.push({ rule_id: "agentic_deploy_phase2", severity: "warning", node_id: "",
-        message: "The deployment kit does not run multi-turn agent tries yet (that is the next phase). Deploy would write the single-answer pipeline, so use this design to plan and review for now." });
+      v.nodes.filter(n => n.type_id === "sandbox_pool" && P(n, "isolation") !== "plain container").forEach(n => out.push({ rule_id: "no_gvisor_on_auto_mode", severity: "warning", node_id: n.id,
+        message: "EKS Auto Mode nodes cannot run gVisor or microVMs, so the deployment kit runs each try in a plain container that is deleted afterwards. Set Isolation to plain container to match, or run on nodes you manage." }));
     }
     const tr = trainers(v);
     tr.forEach(t => {

@@ -28,6 +28,8 @@
     lessons = ls; groups = pg;
     cat = { components: Object.fromEntries(components.map(c => [c.id, c])), allow: compat.allow, rules, frameworks, stages, containers: cont };
     scenarios = sc; paths = gp; wizard = wz;
+    // The agentic RL kit files the deployment kit copies for designs with a Runner (Harbor).
+    try { cat.agentKit = await get("agentic_kit.json"); } catch (e) { cat.agentKit = null; }
   }
 
   // ------------------------------------------------------------ editor bridge

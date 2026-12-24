@@ -34,8 +34,8 @@ R, F, E = "RL · Reward Signals", "RL · Frameworks & Infra", "RL · Evaluation 
 comp("task_set", "Agent Tasks", A,
      "The jobs the agent is asked to do, written as text, split into training tasks and held-out tasks. In a gym each task is a folder with its instruction and its grader.",
      [pout("tasks", "prompts")], "data",
-     [text("source", "Where the tasks are", "tasks/ in the gym folder"), integer("train", "Training tasks", 40, 1, 100000),
-      integer("held_out", "Held-out tasks (never trained on)", 10, 0, 100000), text("example", "Example task", "Ship order O-2 with the cheapest carrier that can carry it.")],
+     [text("source", "Where the tasks are", "tasks/ in the gym folder"), integer("train", "Training tasks", 160, 1, 100000),
+      integer("held_out", "Held-out tasks (never trained on)", 40, 0, 100000), text("example", "Example task", "Ship order O-2 with the cheapest carrier that can carry it.")],
      ["gym_environment", "agent_eval"],
      lesson("Each task is one prompt for the agent plus the grader that checks it.", "Every agent run: training draws tasks, evaluation uses the held-out ones."),
      glyph="steps")
@@ -179,7 +179,7 @@ _parts = {
 }
 L = rlz.L
 L["task_set"] = {"plain": "The jobs for the agent. Each is a short instruction plus a grader. Keep some tasks aside that training never sees, so the evaluation measures real skill, not memory.",
-                 "example": "40 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 10 held-out tasks with orders the agent never saw.",
+                 "example": "160 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 40 held-out tasks with orders the agent never saw.",
                  "role": "Feeds the trainer's prompts input, and the held-out part feeds Agent Evaluation."}
 L["gym_environment"] = {"plain": "A gym is a folder: the world's data, the tools that read and change it, the tasks and a grader. The agent changes the world only through the tools, and the grader scores the world at the end.",
                         "example": "Order O-2 weighs 8 kg. Shipping it with ups (max 10 kg, $10) scores 1.0, with fedex (max 30 kg, $20) 0.4 because it works but costs more, and with usps (max 5 kg) 0 because the booking is refused and the try ends.",
@@ -209,7 +209,7 @@ L["trajectory_reward"] = {"tex": [r"[[Gk]] = [[sum]]_{t=1}^{[[T]]} [[gam]]^{\,t-
                           "example": "Outcome 1.0 (weight 1), step scores 0.5 and 0.5 discounted with γ = 0.95 to 0.975 (weight 0.3, so 0.29), shaping 1.0 minus 2 calls × 0.02 = 0.96 (weight 1), no broken rule: R = 1.0 + 0.29 + 0.96 = 2.25.",
                           "role": "Plugs into the trainer's reward input. Optional hard limits come from the Constraint part.", "parts": {k: _parts[k] for k in ("Gk", "gam", "Rrun", "wk", "T", "rt")}}
 L["agent_eval"] = {"plain": "Runs the trained agent on tasks it never trained on, several tries each, and reports how often it succeeds, how many steps and tool calls it needs, and how often it breaks a rule.",
-                   "example": "10 held-out tasks × 4 tries = 40 runs. 34 succeed: success rate 85%, with 2.1 tool calls per run on average.",
+                   "example": "40 held-out tasks × 4 tries = 160 runs. 136 succeed: success rate 85%, with 2.1 tool calls per run on average.",
                    "role": "The number you report. Use a judge the agent never trained against."}
 for (cid, name, why) in INNER:
     L[cid] = {"plain": why, "role": "Inside a box: open the box on the canvas to see it."}
@@ -227,7 +227,7 @@ rs.SCENARIOS.append({
     "ablate": "Outcome only vs outcome + step scores; with and without shaping; rule penalty 0.5 vs capping the score; tries per task 4 vs 8.",
     "steps": [
         step("base", "base_model", {"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "size_b": 1.5}, "Add the starting model.", "The model inside the agent. RL changes only its weights."),
-        step("tasks", "task_set", instruction="Add the tasks.", why="40 shipping tasks to train on and 10 held out for the evaluation."),
+        step("tasks", "task_set", instruction="Add the tasks.", why="160 shipping tasks to train on and 40 held out for the evaluation."),
         step("gym", "gym_environment", instruction="Add the gym.", why="The warehouse: orders, the tools get_order and ship, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."),
         step("agent", "agent_harness", ["gym"], instruction="Add the agent harness and connect the gym.", why="The loop that lets the model call the gym's tools for up to 8 turns. Only the model's own tokens are trained on."),
         step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="One fresh, isolated container per try, started from a queue."),
@@ -236,10 +236,10 @@ rs.SCENARIOS.append({
         step("shaping", "reward_shaping", instruction="Add reward shaping.", why="A small cost per tool call and a progress bonus written as a potential difference."),
         step("rules", "agent_constitution", instruction="Add a constitution for the agent.", why="Written rules a Haiku judge checks on every action and on the whole run."),
         step("traj", "trajectory_reward", ["gym", "steps", "shaping", "rules"], instruction="Combine everything into one score per run.", why="Discounted sum over the turns, then a weighted sum of the objectives."),
-        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 1e-6, "temperature": 1.0, "max_completion_length": 1024},
-             "Add the GRPO Trainer.", "8 tries per task form each group; the runner's trajectories replace single answers."),
+        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 3e-5, "epochs": 1, "temperature": 1.0, "max_completion_length": 1024},
+             "Add the GRPO Trainer.", "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 3e-5."),
         step("verl", "fw_verl", instruction="Run it with veRL.", why="veRL's Agent Loop runs multi-turn rollouts with tool calls and the loss mask."),
-        step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 2}, "Add two L40S GPUs.", "One for the trainer, one for the vLLM server the agents call."),
+        step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one L40S GPU for the trainer.", "The vLLM server the agents call gets a second GPU of the same kind on its own node."),
         step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on the held-out tasks.", why="Success rate, steps and rule breaks on tasks the agent never trained on."),
     ],
     "extra_edges": [("runner", "grpo"), ("verl", "grpo"), ("gpu", "grpo")],

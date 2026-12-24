@@ -574,6 +574,14 @@ def main():
     write("palette_groups.json", groups)
     write("frameworks.json", rc.FRAMEWORKS)
     write("stages.json", rc.STAGES)
+    # The agentic RL kit (gym, agent harness, runner, trainer, manifests): files the deployment kit copies as they are.
+    kit = {}
+    kdir = os.path.join(ROOT, "kit")
+    for d, _ds, fs in os.walk(kdir):
+        for f in sorted(fs):
+            p = os.path.join(d, f)
+            kit[os.path.relpath(p, kdir).replace(os.sep, "/")] = open(p, encoding="utf-8").read()
+    write("agentic_kit.json", kit)
     write("scenarios.json", scenarios_out)
     write("wizard.json", rs.WIZARD)
     write("lessons.json", build_lessons(by_id, patterns, base_composites, base_paths, containers))

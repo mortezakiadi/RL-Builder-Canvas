@@ -3603,7 +3603,7 @@
     "connect_from": [],
     "params": {},
     "instruction": "Add the tasks.",
-    "explanation": "40 shipping tasks to train on and 10 held out for the evaluation."
+    "explanation": "160 shipping tasks to train on and 40 held out for the evaluation."
    },
    {
     "ref": "gym",
@@ -3739,12 +3739,13 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 1e-06,
+     "learning_rate": 3e-05,
+     "epochs": 1,
      "temperature": 1.0,
      "max_completion_length": 1024
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers."
+    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 3e-5."
    },
    {
     "ref": "verl",
@@ -3762,10 +3763,10 @@
     "connect_from": [],
     "params": {
      "gpu": "L40S 48GB",
-     "count": 2
+     "count": 1
     },
-    "instruction": "Add two L40S GPUs.",
-    "explanation": "One for the trainer, one for the vLLM server the agents call."
+    "instruction": "Add one L40S GPU for the trainer.",
+    "explanation": "The vLLM server the agents call gets a second GPU of the same kind on its own node."
    },
    {
     "ref": "eval",

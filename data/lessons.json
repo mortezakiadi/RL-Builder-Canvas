@@ -5105,7 +5105,7 @@
  },
  "task_set": {
   "plain": "The jobs for the agent. Each is a short instruction plus a grader. Keep some tasks aside that training never sees, so the evaluation measures real skill, not memory.",
-  "example": "40 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 10 held-out tasks with orders the agent never saw.",
+  "example": "160 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 40 held-out tasks with orders the agent never saw.",
   "role": "Feeds the trainer's prompts input, and the held-out part feeds Agent Evaluation.",
   "parts": {},
   "order": [],
@@ -5655,7 +5655,7 @@
  },
  "agent_eval": {
   "plain": "Runs the trained agent on tasks it never trained on, several tries each, and reports how often it succeeds, how many steps and tool calls it needs, and how often it breaks a rule.",
-  "example": "10 held-out tasks × 4 tries = 40 runs. 34 succeed: success rate 85%, with 2.1 tool calls per run on average.",
+  "example": "40 held-out tasks × 4 tries = 160 runs. 136 succeed: success rate 85%, with 2.1 tool calls per run on average.",
   "role": "The number you report. Use a judge the agent never trained against.",
   "parts": {},
   "order": [],

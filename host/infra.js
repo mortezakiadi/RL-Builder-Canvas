@@ -60,6 +60,7 @@
 
     // ---- one workload per training stage
     const pools = {}; // family -> {gpus per node, max nodes}
+    let agentic = null; // settings for the agentic RL kit, when a Runner (Harbor) feeds the trainer
     let lastCkpt = null;
     recipe.stages.forEach((s, i) => {
       const t = v.byId[s.node_id];
@@ -166,7 +167,9 @@
           if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
           links.push({ from: "sandboxes", to: "judge", label: "rule checks on each action (CAI)", kind: "data" });
         }
-        warnings.push("Agentic RL: this view shows how the agent's tries run on EKS. The deployment kit does not create the queue, KEDA or the agent sandboxes yet (next phase).");
+        agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
+        if (gym && P(gym, "name") !== "shipping-warehouse") warnings.push(`Agentic RL: the kit runs the built-in shipping-warehouse gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
+        if (box && P(box, "isolation") !== "plain container") warnings.push("Agentic RL: EKS Auto Mode nodes cannot run gVisor, so each try runs in a plain container that is deleted afterwards.");
       }
       if (rw.includes("llm_judge_reward") || (s.rewards || []).some(r => r.type_id === "custom_scorer" && (r.params || {}).calls_bedrock)) {
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
@@ -220,15 +223,25 @@
     if (!pools.g6e && (evals.length || serve) && !Object.keys(pools).length) pools.g6e = { family: "g6e", gpus: 1, nodes: 1, type: "L40S 48GB" };
 
     const totalGpus = Object.values(pools).reduce((a, p) => a + p.gpus * Math.max(1, p.nodes), 0) + (evals.length ? 1 : 0) + (serve ? Number(P(serve, "replicas")) || 1 : 0);
-    files["k8s/00-namespace-access.yaml"] = namespaceYaml(totalGpus);
+    files["k8s/00-namespace-access.yaml"] = namespaceYaml(totalGpus, agentic ? agentic.max_parallel + 30 : 50);
     files["k8s/01-secrets.yaml"] = secretsYaml(!!tracker && P(tracker, "backend") === "Weights & Biases");
     files["k8s/02-settings.yaml"] = settingsYaml(recipe);
     files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
-    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox" || n.id === "sandboxes"), agentic: nodes.some(n => n.id === "sandboxes") });
+    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox" || n.id === "sandboxes"), agentic: nodes.some(n => n.id === "sandboxes") });
     files["k8s/Dockerfile"] = dockerfile();
-    Object.assign(files, deployKit(recipe, Object.values(pools), !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !!(serve && lastCkpt), settings));
+    if (agentic) {
+      // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.
+      for (let k = warnings.length - 1; k >= 0; k--) if (/RayJob runs a placeholder/.test(warnings[k])) warnings.splice(k, 1);
+      nodes.filter(n => /^w\d+$/.test(n.id) && n.kind === "rayjob").forEach(n => { n.kind = "job"; n.sub = "Job, 1 pod · agentic GRPO trainer (LoRA) · 1 GPU"; });
+      // The agent's tries replace single answers: the trainer, the sandboxes and the vLLM server come from the agentic kit.
+      Object.keys(files).filter(f => /^k8s\/(1\d-stage|05-training-script|Dockerfile)/.test(f)).forEach(f => delete files[f]);
+      Object.entries((cat && cat.agentKit) || {}).forEach(([f, txt]) => { files[f] = txt; });
+      files["agentic/agentic.json"] = JSON.stringify(agentic, null, 1) + "\n";
+      if (!(cat && cat.agentKit)) warnings.push("Agentic RL: the agentic kit files could not be loaded; reload the page.");
+    }
+    Object.assign(files, deployKit(recipe, Object.values(pools), !agentic && !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !agentic && !!(serve && lastCkpt), settings, agentic));
     files["k8s/README.md"] = readme(Object.keys(files).filter(f => f.startsWith("k8s/")).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
     const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
@@ -280,6 +293,35 @@
   }
   // ---------------------------------------------------------------- diagram objects
   // Everything the architecture diagram draws besides the workloads: AWS services,
+  // The agentic RL kit's settings, read from the parts on the canvas (trainer/trainer.py reads them).
+  function agenticConfig(v, P, up, t, runner, harness, box, gym, s) {
+    const find = (type) => v.nodes.find(n => n.type_id === type);
+    const tasks = up(t.id, "in_prompts").find(n => n.type_id === "task_set") || find("task_set");
+    const steps = find("step_reward"), shaping = find("reward_shaping"), rules = find("agent_constitution"), traj = find("trajectory_reward"), ev = find("agent_eval");
+    const weights = { success: 1, steps: 0.3, shaping: 1, rules: 1 };
+    if (traj) String(P(traj, "weights") || "").split(",").forEach(x => { const m = x.trim().match(/^(\w+)\s+([-0-9.]+)$/); if (m && m[1] in weights) weights[m[1]] = Number(m[2]); });
+    if (!steps) weights.steps = 0;
+    if (!shaping) weights.shaping = 0;
+    const train = tasks ? Number(P(tasks, "train")) : 160, tasksPerStep = 8;
+    const epochs = Number(P(t, "epochs")) || 1;
+    return {
+      model: (s.model && s.model.id) || "Qwen/Qwen2.5-1.5B-Instruct",
+      steps: Math.max(1, Math.round(train * epochs / tasksPerStep)), tasks_per_step: tasksPerStep,
+      group_size: Number(P(runner, "tries_per_task")) || 8,
+      train_tasks: train, held_out_tasks: tasks ? Number(P(tasks, "held_out")) : 40,
+      lr: Number(P(t, "learning_rate")) || 3e-5, beta: Number(P(t, "beta")) || 0, temperature: Number(P(t, "temperature")) || 1,
+      eval_trials: ev ? Number(P(ev, "tries")) : 4, eval_judge: ev ? P(ev, "judge") : "us.anthropic.claude-sonnet-5-5",
+      max_turns: harness ? Number(P(harness, "max_turns")) : 8, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
+      trial_timeout_s: box ? Number(P(box, "timeout_s")) : 300, trial_cpu: box ? Number(P(box, "cpu")) : 1, wait_seconds: 1500,
+      reward: {
+        weights, aggregate: traj ? P(traj, "aggregate") : "discounted sum", gamma: traj ? Number(P(traj, "gamma")) : 0.95,
+        gate_on_success: traj ? !!P(traj, "gate_on_success") : false,
+        shaping: { per_call: shaping ? Number(P(shaping, "per_call")) : 0, invalid_call: shaping ? Number(P(shaping, "invalid_call")) : 0,
+          gamma: shaping ? Number(P(shaping, "gamma")) : 1, potential_based: shaping ? P(shaping, "potential_based") !== false : false },
+        rules: { enabled: !!rules, text: rules ? P(rules, "rules") : "", judge: rules ? P(rules, "judge") : "", on_break: rules ? P(rules, "on_break") : "", penalty: rules ? Number(P(rules, "penalty")) : 0 },
+      },
+    };
+  }
   // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.
   function diagramObjects(nodes, pools, recipe, o) {
     const aws = [{ id: "s3", icon: "aws/Arch_Amazon-Simple-Storage-Service_48.svg", label: "Amazon S3", sub: "YOUR_BUCKET: data, checkpoints" },
@@ -321,7 +363,7 @@
   }
   // ---------------------------------------------------------------- manifests
   const header = (what) => `# ${what}\n# Generated by RL Post-Training Canvas. A starting point: review before applying.\n`;
-  function namespaceYaml(gpus) {
+  function namespaceYaml(gpus, pods) {
     return header("Namespace, the service account the pods use to reach S3, and a GPU quota") + `apiVersion: v1
 kind: Namespace
 metadata:
@@ -344,7 +386,7 @@ metadata:
 spec:
   hard:
     requests.nvidia.com/gpu: "${Math.max(1, gpus)}"
-    pods: "50"
+    pods: "${pods || 50}"
 `;
   }
   function secretsYaml(wandb) {
@@ -967,7 +1009,7 @@ ${warnings.length ? warnings.map(w => "- " + w).join("\n") : "- Nothing flagged.
   // ---------------------------------------------------------------- deployment kit
   // Shell scripts that create, run and delete everything. They only use the AWS CLI,
   // eksctl, kubectl and python3, and every step can be run again safely.
-  function deployKit(recipe, pools, hasEval, hasServe, settings) {
+  function deployKit(recipe, pools, hasEval, hasServe, settings, ag) {
     const A = (settings || {}).account || {}, Pj = (settings || {}).project || {};
     const fams = pools.map(p => p.family);
     const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
@@ -1011,7 +1053,19 @@ autoModeConfig:
   enabled: true
   nodePools: [general-purpose, system]
 `;
-    F["deploy/buildspec.yml"] = `# AWS CodeBuild: build the trainer image from k8s/Dockerfile and push it to Amazon ECR.
+    F["deploy/buildspec.yml"] = ag ? `# AWS CodeBuild: build the gym, agent harness and runner images from agentic/ and push them to Amazon ECR.
+version: 0.2
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY
+  build:
+    commands:
+      - for i in gym agent runner; do docker build -t $REGISTRY/rl-canvas-$i:$IMAGE_TAG -f agentic/$i/Dockerfile . || exit 1; done
+  post_build:
+    commands:
+      - for i in gym agent runner; do docker push $REGISTRY/rl-canvas-$i:$IMAGE_TAG || exit 1; done
+` : `# AWS CodeBuild: build the trainer image from k8s/Dockerfile and push it to Amazon ECR.
 version: 0.2
 phases:
   pre_build:
@@ -1046,6 +1100,11 @@ BUILD_ROLE="rl-canvas-codebuild-$CLUSTER_NAME"
 BUILD_PROJECT="rl-canvas-image-$CLUSTER_NAME"
 # The safety timer: a schedule that starts a CodeBuild job, which runs teardown.sh in AWS.
 STOP_PROJECT="rl-canvas-stop-$CLUSTER_NAME"
+# The images this kit builds, and for agentic RL the trial queue and KEDA's own role.
+IMAGES="${ag ? "rl-canvas-gym rl-canvas-agent rl-canvas-runner" : "rl-canvas-trainer"}"
+AGENTIC=${ag ? 1 : 0}
+QUEUE_NAME="rl-canvas-trials-$CLUSTER_NAME"
+KEDA_ROLE="rl-canvas-keda-$CLUSTER_NAME"
 STOP_ROLE="rl-canvas-stop-$CLUSTER_NAME"
 SCHED_ROLE="rl-canvas-scheduler-$CLUSTER_NAME"
 SCHEDULE="rl-canvas-stop-$CLUSTER_NAME"
@@ -1072,10 +1131,11 @@ if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then echo "exists"; els
   echo "created (private, encrypted by default)"
 fi
 
-step "Trainer image (ECR + CodeBuild)"
-aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 || \\
-  aws ecr create-repository --repository-name rl-canvas-trainer --image-scanning-configuration scanOnPush=true --tags Key=created-by,Value=rl-post-training-canvas >/dev/null
-if aws ecr describe-images --repository-name rl-canvas-trainer --image-ids imageTag=$IMAGE_TAG >/dev/null 2>&1; then echo "image $IMAGE_TAG exists"; else
+step "Images (ECR + CodeBuild): $IMAGES"
+for R in $IMAGES; do aws ecr describe-repositories --repository-names $R >/dev/null 2>&1 || \\
+  aws ecr create-repository --repository-name $R --image-scanning-configuration scanOnPush=true --tags Key=created-by,Value=rl-post-training-canvas >/dev/null; done
+MISSING=0; for R in $IMAGES; do aws ecr describe-images --repository-name $R --image-ids imageTag=$IMAGE_TAG >/dev/null 2>&1 || MISSING=1; done
+if [ $MISSING = 0 ]; then echo "images $IMAGE_TAG exist"; else
   if ! aws iam get-role --role-name "$BUILD_ROLE" >/dev/null 2>&1; then
     aws iam create-role --role-name "$BUILD_ROLE" --tags Key=created-by,Value=rl-post-training-canvas --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"codebuild.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
     sleep 10
@@ -1084,9 +1144,16 @@ if aws ecr describe-images --repository-name rl-canvas-trainer --image-ids image
     {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"logs:CreateLogGroup\\",\\"logs:CreateLogStream\\",\\"logs:PutLogEvents\\"],\\"Resource\\":\\"*\\"},
     {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"s3:GetObject\\",\\"s3:GetObjectVersion\\"],\\"Resource\\":\\"arn:aws:s3:::$BUCKET/build/*\\"},
     {\\"Effect\\":\\"Allow\\",\\"Action\\":\\"ecr:GetAuthorizationToken\\",\\"Resource\\":\\"*\\"},
-    {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"ecr:BatchCheckLayerAvailability\\",\\"ecr:InitiateLayerUpload\\",\\"ecr:UploadLayerPart\\",\\"ecr:CompleteLayerUpload\\",\\"ecr:PutImage\\",\\"ecr:BatchGetImage\\"],\\"Resource\\":\\"arn:aws:ecr:$AWS_REGION:$ACCOUNT:repository/rl-canvas-trainer\\"}]}"
-  TMP=$(mktemp -d); cp "$ROOT/k8s/Dockerfile" "$TMP/"; cp "$HERE/buildspec.yml" "$TMP/"
-  (cd "$TMP" && python3 -c "import zipfile; z=zipfile.ZipFile('context.zip','w'); [z.write(f) for f in ('Dockerfile','buildspec.yml')]")
+    {\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"ecr:BatchCheckLayerAvailability\\",\\"ecr:InitiateLayerUpload\\",\\"ecr:UploadLayerPart\\",\\"ecr:CompleteLayerUpload\\",\\"ecr:PutImage\\",\\"ecr:BatchGetImage\\"],\\"Resource\\":\\"arn:aws:ecr:$AWS_REGION:$ACCOUNT:repository/rl-canvas-*\\"}]}"
+  TMP=$(mktemp -d); cp "$HERE/buildspec.yml" "$TMP/"
+  if [ "$AGENTIC" = 1 ]; then cp -R "$ROOT/agentic" "$TMP/"; else cp "$ROOT/k8s/Dockerfile" "$TMP/"; fi
+  (cd "$TMP" && python3 -c "
+import os, zipfile
+z = zipfile.ZipFile('context.zip', 'w')
+for d, ds, fs in os.walk('.'):
+    for f in fs:
+        if f != 'context.zip': z.write(os.path.join(d, f))
+")
   aws s3 cp "$TMP/context.zip" "s3://$BUCKET/build/context.zip" --quiet
   if ! aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT"; then
     aws codebuild create-project --name "$BUILD_PROJECT" --service-role "arn:aws:iam::$ACCOUNT:role/$BUILD_ROLE" \\
@@ -1137,6 +1204,24 @@ aws eks list-pod-identity-associations --cluster-name "$CLUSTER_NAME" --namespac
   aws eks create-pod-identity-association --cluster-name "$CLUSTER_NAME" --namespace ${NS} --service-account rl-trainer --role-arn "arn:aws:iam::$ACCOUNT:role/$POD_ROLE" >/dev/null
 echo "pods act as $POD_ROLE$([ "$NEEDS_BEDROCK" = 1 ] && echo ' (S3 + Bedrock)' || echo ' (S3)')"
 
+if [ "$AGENTIC" = 1 ]; then
+  step "Agentic RL: trial queue (SQS), queue permissions, KEDA"
+  QUEUE_URL=$(aws sqs create-queue --queue-name "$QUEUE_NAME" --attributes VisibilityTimeout=900,MessageRetentionPeriod=86400 --tags created-by=rl-post-training-canvas --query QueueUrl --output text)
+  QUEUE_ARN="arn:aws:sqs:$AWS_REGION:$ACCOUNT:$QUEUE_NAME"
+  echo "queue $QUEUE_NAME"
+  aws iam put-role-policy --role-name "$POD_ROLE" --policy-name trials --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\"Action\\":[\\"sqs:SendMessage\\",\\"sqs:ReceiveMessage\\",\\"sqs:DeleteMessage\\",\\"sqs:GetQueueAttributes\\",\\"sqs:ChangeMessageVisibility\\"],\\"Resource\\":\\"$QUEUE_ARN\\"}]}"
+  aws iam get-role --role-name "$KEDA_ROLE" >/dev/null 2>&1 || aws iam create-role --role-name "$KEDA_ROLE" --tags Key=created-by,Value=rl-post-training-canvas \\
+    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"pods.eks.amazonaws.com"},"Action":["sts:AssumeRole","sts:TagSession"]}]}' >/dev/null
+  aws iam put-role-policy --role-name "$KEDA_ROLE" --policy-name read-queue-length --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\"Action\\":\\"sqs:GetQueueAttributes\\",\\"Resource\\":\\"$QUEUE_ARN\\"}]}"
+  aws eks list-pod-identity-associations --cluster-name "$CLUSTER_NAME" --namespace keda --service-account keda-operator --query 'associations[0].associationId' --output text | grep -q '^a-' || \\
+    aws eks create-pod-identity-association --cluster-name "$CLUSTER_NAME" --namespace keda --service-account keda-operator --role-arn "arn:aws:iam::$ACCOUNT:role/$KEDA_ROLE" >/dev/null
+  command -v helm >/dev/null || { echo "Missing helm on this computer (needed to install KEDA)."; exit 1; }
+  helm repo add kedacore https://kedacore.github.io/charts >/dev/null 2>&1 || true
+  helm repo update kedacore >/dev/null
+  helm upgrade --install keda kedacore/keda --namespace keda --create-namespace --wait --timeout 10m >/dev/null
+  kubectl -n keda rollout restart deploy/keda-operator >/dev/null   # pick up the Pod Identity association
+  echo "KEDA installed (namespace keda); it reads the queue length as $KEDA_ROLE"
+fi
 step "Namespace"
 kubectl apply -f "$ROOT/k8s/00-namespace-access.yaml"
 if [ -n "\${HF_TOKEN:-}" ]; then kubectl -n ${NS} create secret generic rl-canvas-tokens --from-literal=HF_TOKEN="$HF_TOKEN" --dry-run=client -o yaml | kubectl apply -f -; fi
@@ -1167,7 +1252,8 @@ stop = {"Version": "2012-10-17", "Statement": [
     allow(["ec2:Describe*", "ec2:Delete*", "ec2:Detach*", "ec2:Disassociate*", "ec2:Revoke*", "ec2:Release*", "ec2:TerminateInstances", "elasticloadbalancing:Describe*", "elasticloadbalancing:Delete*"], "*"),
     allow(["iam:Get*", "iam:List*", "iam:Delete*", "iam:Detach*", "iam:Remove*"], [f"arn:aws:iam::{A}:role/eksctl-{C}-*", f"arn:aws:iam::{A}:role/rl-canvas-*-{C}", f"arn:aws:iam::{A}:instance-profile/eksctl-{C}-*"]),
     allow(["iam:List*", "iam:GetOpenIDConnectProvider"], "*"),
-    allow(["ecr:Describe*", "ecr:DeleteRepository", "ecr:BatchDeleteImage"], f"arn:aws:ecr:{R}:{A}:repository/rl-canvas-trainer"),
+    allow(["ecr:Describe*", "ecr:DeleteRepository", "ecr:BatchDeleteImage"], f"arn:aws:ecr:{R}:{A}:repository/rl-canvas-*"),
+    allow(["sqs:GetQueueUrl", "sqs:DeleteQueue"], f"arn:aws:sqs:{R}:{A}:rl-canvas-trials-{C}"),
     allow(["codebuild:BatchGetProjects", "codebuild:DeleteProject"], f"arn:aws:codebuild:{R}:{A}:project/rl-canvas-*-{C}"),
     allow(["scheduler:GetSchedule", "scheduler:DeleteSchedule"], f"arn:aws:scheduler:{R}:{A}:schedule/default/{S}")]}
 sched = {"Version": "2012-10-17", "Statement": [allow("codebuild:StartBuild", f"arn:aws:codebuild:{R}:{A}:project/{P}")]}
@@ -1281,6 +1367,31 @@ run_job_file() {  # applies one Job file and waits for it
   kubectl apply -f "$f"
   wait_job "$job"
 }
+agentic_run() {  # the vLLM server the agents call, the trial sandboxes (KEDA), then the GRPO trainer
+  step "Agentic RL: vLLM server, trial sandboxes, GRPO trainer"
+  local A="$STATE/agentic"; rm -rf "$A"; mkdir -p "$A"
+  QUEUE_URL=$(aws sqs get-queue-url --queue-name "$QUEUE_NAME" --query QueueUrl --output text)
+  aws sqs purge-queue --queue-url "$QUEUE_URL" 2>/dev/null || true
+  aws s3 rm "s3://$BUCKET/runs/agentic/" --recursive --quiet || true
+  eval "$(python3 -c "
+import json; c = json.load(open('$ROOT/agentic/agentic.json'))
+print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s' % (c['model'], c['max_parallel'], c['max_turns'], c['trial_timeout_s'], c['trial_cpu']))")"
+  for f in "$ROOT"/agentic/k8s/*.yaml; do
+    sed -e "s|YOUR_BUCKET|$BUCKET|g" -e "s|YOUR_REGISTRY|$REGISTRY|g" -e "s|YOUR_REGION|$AWS_REGION|g" -e "s|YOUR_QUEUE_URL|$QUEUE_URL|g" \\
+        -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" \\
+        -e "s|TRIAL_TIMEOUT|$TRIAL_TIMEOUT|g" -e "s|TRIAL_CPU|$TRIAL_CPU|g" -e "s|TRIAL_STEPS|$MAXS|g" "$f" > "$A/$(basename "$f")"
+  done
+  kubectl apply -f "$A/agent-vllm.yaml"
+  echo "  waiting for the vLLM server (a GPU node starts, then the model loads)"
+  kubectl -n ${NS} rollout status deploy/vllm-agent --timeout=40m
+  kubectl apply -f "$A/trial-scaledjob.yaml"
+  kubectl -n ${NS} create configmap agentic-trainer --from-file=trainer.py="$ROOT/agentic/trainer/trainer.py" \\
+    --from-file=agentic.json="$ROOT/agentic/agentic.json" --from-file=instructions.json="$ROOT/agentic/tasks/instructions.json" --dry-run=client -o yaml | kubectl apply -f -
+  run_job_file "$A/trainer-job.yaml" || { kubectl -n ${NS} logs job/agentic-grpo --tail=60 || true; return 1; }
+  kubectl -n ${NS} logs job/agentic-grpo | grep -E "^(Agentic GRPO|step |EVAL )" || true
+  kubectl delete -f "$A/trial-scaledjob.yaml" --ignore-not-found >/dev/null
+  kubectl delete -f "$A/agent-vllm.yaml" --ignore-not-found >/dev/null
+}
 run_stage() {  # number, file prefix; a Pareto Sweep stage has one Job file per weight, run one after another
   local n=$1 pre=$2
   step "Stage $n"
@@ -1288,7 +1399,7 @@ run_stage() {  # number, file prefix; a Pareto Sweep stage has one Job file per 
   for f in "$OUT"/$pre-2-*.yaml; do run_job_file "$f" || exit 1; done
   for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl delete -f "$f" --ignore-not-found; done
 }
-${stageRuns}
+${ag ? "agentic_run || exit 1" : stageRuns}
 ${hasEval ? `step "Evaluation"
 for f in "$OUT"/90-evaluation*.yaml; do run_job_file "$f" || exit 1; done
 ` : ""}${hasServe ? `step "Serving"
@@ -1358,7 +1469,7 @@ if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then
   kubectl config delete-context "$K" >/dev/null 2>&1 || true; kubectl config delete-cluster "$K" >/dev/null 2>&1 || true; kubectl config unset "users.$K" >/dev/null 2>&1 || true
 else echo "no cluster $CLUSTER_NAME"; fi
 step "IAM roles, image build, image repository, safety timer job"
-ROLES="$POD_ROLE $BUILD_ROLE $SCHED_ROLE"; [ -z "$TIMER_JOB" ] && ROLES="$ROLES $STOP_ROLE"
+ROLES="$POD_ROLE $BUILD_ROLE $SCHED_ROLE"; [ "$AGENTIC" = 1 ] && ROLES="$ROLES $KEDA_ROLE"; [ -z "$TIMER_JOB" ] && ROLES="$ROLES $STOP_ROLE"
 for r in $ROLES; do
   if aws iam get-role --role-name "$r" >/dev/null 2>&1; then
     for p in $(aws iam list-role-policies --role-name "$r" --query PolicyNames --output text); do aws iam delete-role-policy --role-name "$r" --policy-name "$p"; done
@@ -1370,7 +1481,10 @@ aws codebuild delete-project --name "$BUILD_PROJECT" >/dev/null 2>&1 && echo "de
 # The build logs of the image build and of the timer job.
 aws logs delete-log-group --log-group-name "/aws/codebuild/$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted its build logs" || true
 [ -z "$TIMER_JOB" ] && { aws logs delete-log-group --log-group-name "/aws/codebuild/$STOP_PROJECT" >/dev/null 2>&1 || true; }
-aws ecr delete-repository --repository-name rl-canvas-trainer --force >/dev/null 2>&1 && echo "deleted ECR repository" || true
+for R in $IMAGES; do aws ecr delete-repository --repository-name $R --force >/dev/null 2>&1 && echo "deleted ECR repository $R" || true; done
+if [ "$AGENTIC" = 1 ]; then
+  Q=$(aws sqs get-queue-url --queue-name "$QUEUE_NAME" --query QueueUrl --output text 2>/dev/null) && aws sqs delete-queue --queue-url "$Q" && echo "deleted queue $QUEUE_NAME" || true
+fi
 if [ "\${1:-}" = --delete-bucket ]; then
   step "Bucket"
   aws s3 rm "s3://$BUCKET" --recursive --quiet || true
@@ -1386,7 +1500,8 @@ if [ -s "$STATE/instances.txt" ]; then
 fi
 aws scheduler get-schedule --name "$SCHEDULE" >/dev/null 2>&1 && { echo "safety timer schedule still exists"; left=1; }
 for r in $ROLES; do aws iam get-role --role-name "$r" >/dev/null 2>&1 && { echo "role $r still exists"; left=1; }; done
-aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 && { echo "ECR repository still exists"; left=1; }
+for R in $IMAGES; do aws ecr describe-repositories --repository-names $R >/dev/null 2>&1 && { echo "ECR repository $R still exists"; left=1; }; done
+[ "$AGENTIC" = 1 ] && aws sqs get-queue-url --queue-name "$QUEUE_NAME" >/dev/null 2>&1 && { echo "queue $QUEUE_NAME still exists"; left=1; }
 aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT" && { echo "CodeBuild project still exists"; left=1; }
 aws cloudformation describe-stacks --stack-name "eksctl-$CLUSTER_NAME-cluster" >/dev/null 2>&1 && { echo "eksctl CloudFormation stack still exists"; left=1; }
 aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1 && echo "bucket $BUCKET kept (results); delete with --delete-bucket"

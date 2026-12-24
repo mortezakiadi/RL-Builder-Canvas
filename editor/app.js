@@ -347,7 +347,7 @@
     const before = JSON.stringify([...cardHeights]);
     handlesLayer.innerHTML = ""; chipsLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows();
     const tagBtn = document.querySelector('#toolbar [data-act="tag-all"]');
-    if (tagBtn) tagBtn.textContent = design.edges.length && design.edges.every(e => e.tagged) ? "Untag all lines" : "Tag all lines";
+    if (tagBtn) { const de = design.edges.filter(e => !e.hidden); tagBtn.textContent = de.length && de.every(e => e.tagged) ? "Untag all lines" : "Tag all lines"; }
     // A part changed height in this pass: draw once more so the box around it and the lines fit it.
     if (JSON.stringify([...cardHeights]) !== before && !render.again) { render.again = true; try { render(); } finally { render.again = false; } }
   }
@@ -689,7 +689,7 @@
         tt.textContent = [lbl + (node.kind_label ? ` (${node.kind_label})` : ""), ...(node.info || []).slice(0, 1)].join(": "); g.appendChild(tt); }
       // Hover a pod for a moment to see what it uses (its ServiceAccount, ConfigMaps, Secrets), or hover one of
       // those objects to see every pod that uses it. Nothing is saved; moving away hides the lines.
-      if (node.uses || design.nodes.some(o => (o.uses || []).some(u => u.to === node.id))) {
+      if (LAYOUT && !highlight && design.edges.some(e => e.source.node === node.id || e.target.node === node.id)) {
         g.addEventListener("mouseenter", () => { clearTimeout(assocTimer); assocTimer = setTimeout(() => showAssoc(node), 700); });
         g.addEventListener("mouseleave", () => { clearTimeout(assocTimer); hideAssoc(); });
       }
@@ -979,9 +979,11 @@
     // Pass 1: pick each line's sides, then give lines that meet the same side of a part
     // their own spot on it (ordered by where their other end is, so they do not cross), then route.
     const routes = {};
-    design.edges.forEach(e => { const s = nodeById(e.source.node), t = nodeById(e.target.node); if (s && t) autoSides(e, s, t); });
+    // A line marked "not drawn" (it would reach every pod) appears only while it is lit up.
+    const shown = design.edges.filter(e => !e.hidden || (highlight && highlight.edgeIds && highlight.edgeIds.has(e.id)));
+    shown.forEach(e => { const s = nodeById(e.source.node), t = nodeById(e.target.node); if (s && t) autoSides(e, s, t); });
     const spot = new Map(), bySide = {};
-    design.edges.forEach(e => {
+    shown.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node); if (!s || !t) return;
       [["source", s, t], ["target", t, s]].forEach(([end, n, other]) => {
         if (e[end].along !== undefined) return;
@@ -1009,7 +1011,7 @@
       list.forEach((it, i) => { const m = spot.get(it.e) || {}; m[it.end] = (i + 1) / (list.length + 1); spot.set(it.e, m); });
     });
     const alongOf = (e, end) => (e[end].along !== undefined ? e[end].along : (spot.get(e) || {})[end]);
-    design.edges.forEach(e => {
+    shown.forEach(e => {
       const s = nodeById(e.source.node), t = nodeById(e.target.node);
       if (!s || !t) return;
       routePath.tBox = { x: t.x, y: t.y, w: NODE_W, h: nodeH(t) };
@@ -1028,7 +1030,7 @@
     });
     // Pass 2: lines that share a track side by side get pulled a few pixels apart, so each one stays visible.
     spreadSharedTracks(routes);
-    design.edges.forEach(e => {
+    shown.forEach(e => {
       const r = routes[e.id]; if (!r) return;
       const { a, b, d, style, wps } = r;
       const sel = selectedEdge === e.id;
@@ -1121,41 +1123,27 @@
       }
     });
   }
-  // ---- links no line shows: what a pod uses, drawn while the pointer rests on it ----
+  // Open one numbered connection: the same orange box, lit parts and flowing line wherever it is opened from.
+  function openConnection(e) {
+    hideAssoc();
+    showHighlight({ label: e.title || "", edges: [e.id], chains: [[e.source.node, e.target.node]] });
+    post({ type: "connection_opened", id: e.id });
+  }
+  // ---- hover preview ----
   let assocTimer = null;
   function hideAssoc() {
-    const l = $("assoc-layer"); if (l) l.remove(); const t = $("assoc-tip"); if (t) t.remove();
     nodesLayer.querySelectorAll(".assoc-me, .assoc-on, .assoc-dim").forEach(g => g.classList.remove("assoc-me", "assoc-on", "assoc-dim"));
-    edgesLayer.classList.remove("assoc-dim-lines");
+    edgesLayer.querySelectorAll(".assoc-dim-line").forEach(p => p.classList.remove("assoc-dim-line"));
   }
+  // Hovering a part is a quick preview: it and every part it is connected to (drawn or not drawn lines)
+  // light up the same way an opened connection does, and everything else fades. Clicking opens the explanation.
   function showAssoc(node) {
     hideAssoc();
-    const pairs = node.uses ? node.uses.map(u => [node, nodeById(u.to), u.how]).filter(p => p[1])
-      : design.nodes.filter(o => (o.uses || []).some(u => u.to === node.id)).map(o => [o, node, o.uses.find(u => u.to === node.id).how]);
-    if (!pairs.length) return;
-    const NS = svg.namespaceURI, layer = document.createElementNS(NS, "g"); layer.id = "assoc-layer"; vp.appendChild(layer);
-    const all = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: cardH(n) }));
-    // No lines: the hovered part and the parts it is linked to light up, everything else fades.
-    const related = new Set([node.id, ...pairs.flatMap(p => [p[0].id, p[1].id])]);
-    nodesLayer.querySelectorAll(".node").forEach(g => g.classList.add(related.has(g.dataset.nid) ? (g.dataset.nid === node.id ? "assoc-me" : "assoc-on") : "assoc-dim"));
-    edgesLayer.classList.add("assoc-dim-lines");
-    // One label per object, under its card (above it when a part sits right below), never on the lines.
-    const labelFor = new Map(), placedAssoc = [];
-    pairs.forEach(([pod, obj, how]) => { const key = obj.id; if (!labelFor.has(key)) labelFor.set(key, { obj, hows: new Set() }); labelFor.get(key).hows.add(how); });
-    labelFor.forEach(({ obj, hows }) => {
-      const t = node.uses ? [...hows].join("; ") : `${pairs.length === 1 ? "1 pod" : `${pairs.length} pods`}: ${[...hows].join("; ").replace(/^runs as it$/, pairs.length === 1 ? "runs as it" : "run as it")}`;
-      const w = t.length * 5.7 + 16, h = 18, cx = obj.x + NODE_W / 2;
-      // Free of every part and of the labels already placed.
-      const free = (y) => ![...all, ...placedAssoc].some(r => cx + w / 2 > r.x && cx - w / 2 < r.x + r.w && y + h > r.y && y < r.y + r.h);
-      let y = obj.y + cardH(obj) + 6; if (!free(y)) y = obj.y - h - 6; if (!free(y)) y = obj.y + cardH(obj) + 6 + h + 4;
-      placedAssoc.push({ x: cx - w / 2 - 4, y, w: w + 8, h });
-      const bg = rect(cx - w / 2, y, w, h, "assoc-pill"); bg.setAttribute("rx", 9); layer.appendChild(bg);
-      layer.appendChild(text(cx, y + 12.5, t, "assoc-txt", "middle"));
-    });
-    const tip = document.createElement("div"); tip.id = "assoc-tip"; tip.className = "assoc-tip";
-    tip.textContent = node.uses ? `${node.label} uses the ${pairs.length} lit object${pairs.length > 1 ? "s" : ""} of the namespace. No line shows this; it is written in the pod's manifest.`
-      : `${pairs.length} lit pod${pairs.length > 1 ? "s" : ""} use${pairs.length > 1 ? "" : "s"} ${node.label}: ${pairs.map(p => p[0].label).join(", ")}.`;
-    $("canvas-wrap").appendChild(tip);
+    if (highlight) return;
+    const near = new Set([node.id]);
+    design.edges.forEach(e => { if (e.source.node === node.id) near.add(e.target.node); if (e.target.node === node.id) near.add(e.source.node); });
+    nodesLayer.querySelectorAll(".node").forEach(g => g.classList.add(near.has(g.dataset.nid) ? (g.dataset.nid === node.id ? "assoc-me" : "assoc-on") : "assoc-dim"));
+    edgesLayer.querySelectorAll("path.edge").forEach(pth => { const e = design.edges.find(x => x.id === pth.dataset.edge); if (!e || !(e.source.node === node.id || e.target.node === node.id)) pth.classList.add("assoc-dim-line"); });
   }
   // ---- tagged lines: a line cut into two numbered stubs, to clear busy areas ----
   // The number is the line's own number when it has one (the Infrastructure view numbers every
@@ -1917,7 +1905,11 @@
     renderProps(); render();
     post({ type: "selection", kind: "node", id });
   }
-  function selectEdge(id) { selectedEdge = id; selectedNodes = new Set(); selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "edge", id }); }
+  function selectEdge(id) {
+    selectedEdge = id; selectedNodes = new Set(); selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "edge", id });
+    // In the Infrastructure view, clicking a line, its number or its circle opens its explanation, as the list does.
+    const e = LAYOUT && design.edges.find(x => x.id === id); if (e && !(highlight && highlight.edgeIds && highlight.edgeIds.has(id))) openConnection(e);
+  }
   function selectGroup(id) { selectedGroup = id; selectedNodes = new Set(); selectedEdge = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "group", id }); }
   function selectCallout(id) { selectedCallout = id; selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; renderProps(); render(); post({ type: "selection", kind: "callout", id }); }
   function clearSelection() { selectedNodes = new Set(); selectedEdge = null; selectedGroup = null; selectedCallout = null; renderProps(); render(); post({ type: "selection", kind: "none", id: null }); }
@@ -2027,7 +2019,10 @@
       d.textContent = l;
       if (hits.length) {
         d.className += " info-link"; d.title = "Click to show " + hits.map(h => h.a).join(", ") + " on the canvas";
-        d.onclick = () => showHighlight({ label: l.trim(), story: relationNotes(hits.map(h => h.id), fromId) }, hits.map(h => fromId ? [fromId, h.id] : [h.id]));
+        const conn = fromId && design.edges.find(e => hits.some(h => (e.source.node === fromId && e.target.node === h.id) || (e.target.node === fromId && e.source.node === h.id)));
+        d.onclick = () => conn ? openConnection(conn)
+          : showHighlight({ label: l.trim(), story: relationNotes(hits.map(h => h.id), fromId) }, hits.map(h => fromId ? [fromId, h.id] : [h.id]));
+        if (conn) d.title = `Click to open line ${conn.label}: ${conn.title || ""}`;
       }
       inf.appendChild(d);
     });
@@ -2519,10 +2514,11 @@
         else if (act === "explain") { toast("Reviewing your design…", "ok"); post({ type: "request_explain", design_id: design.design_id, graph: serialize() }); }
         else if (act === "autolayout") { if (LAYOUT) post({ type: "auto_layout" }); else autoLayout(); }
         else if (act === "tag-all") {
-          const all = design.edges.length && design.edges.every(e => e.tagged);
-          design.edges.forEach(e => { if (all) delete e.tagged; else e.tagged = true; });
+          const drawnEdges = design.edges.filter(e => !e.hidden);
+          const all = drawnEdges.length && drawnEdges.every(e => e.tagged);
+          drawnEdges.forEach(e => { if (all) delete e.tagged; else e.tagged = true; });
           render(); renderProps(); emitChange();
-          toast(all ? "Every line is drawn in full again." : `Tagged ${design.edges.length} lines. Hover a number for a second to see its line; select a line to draw it in full.`, "ok");
+          toast(all ? "Every line is drawn in full again." : `Tagged ${drawnEdges.length} lines. Hover a number for a second to see its line; select a line to draw it in full.`, "ok");
         }
         else if (act === "undo") undo();
         else if (act === "redo") redo();
@@ -3275,7 +3271,7 @@
       // Links in the box: a line number lights that line; a file or "Where to find it" opens it in Deploy.
       el.querySelectorAll("[data-line]").forEach(x => x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation();
         const ln = design.edges.find(e2 => String(e2.label) === x.dataset.line);
-        if (ln) showHighlight({ label: ln.title || "", edges: [ln.id], chains: [[ln.source.node, ln.target.node]] }); });
+        if (ln) openConnection(ln); });
       el.querySelectorAll("[data-file]").forEach(x => x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); post({ type: "open_file", file: x.dataset.file }); });
       const wh = el.querySelector(".hl-where"); if (wh) wh.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); post({ type: "open_file", file: hlWhere.file, find: hlWhere.find }); };
       $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); };

@@ -481,6 +481,7 @@ test("the design document lists the connections the diagram leaves out on purpos
   const I = require("../host/infra.js"), D = require("../host/infra-diagram.js");
   const doc = D.toCanvas(I.build(fromPattern("pattern_ptrl_grpo_quiz"), cat));
   const from = doc.hidden.map(h => h.from);
-  assert.ok(from.includes("Amazon ECR") && from.includes("EKS Auto Mode") && from.some(f => /ServiceAccount rl-trainer/.test(f)), from.join(", "));
+  assert.ok(from.includes("Amazon ECR") && from.includes("EKS Auto Mode") && from.includes("rl-trainer"), from.join(", "));
   assert.ok(doc.hidden.every(h => h.what && h.why && h.where && h.to));
+  assert.ok(doc.edges.filter(e => e.hidden).every(e => doc.legend.some(l => l.id === e.id && l.hidden)), "every not-drawn line is in the numbered list");
 });

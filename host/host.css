@@ -251,3 +251,5 @@ main { display: flex; }
 
 /* the line a canvas link points to, marked in the Deploy file view */
 .code-mark { position: absolute; left: 0; right: 0; background: rgba(245,158,11,.28); border-left: 3px solid #f59e0b; pointer-events: none; }
+
+.iv-hidden { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 10px; background: #334155; color: #cbd5e1; vertical-align: 1px; }

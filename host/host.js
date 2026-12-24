@@ -944,6 +944,7 @@
       saveInfraLayout(infraKey, lay); drawInfraView();
     }
     if (m.type === "open_file" && m.file) openDeploy(m.file, m.find);
+    if (m.type === "connection_opened") { $("iv-side").querySelectorAll(".iv-row").forEach(r => r.classList.toggle("on", r.dataset.edge === m.id)); const on = $("iv-side").querySelector(".iv-row.on"); if (on) on.scrollIntoView({ block: "nearest" }); }
   });
   function drawInfraView() {
     graph.name = $("design-name").value;
@@ -951,7 +952,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=108";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=109";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -959,7 +960,7 @@
         ${reviewHtml(m)}
         <div class="sc-actions"><button class="primary" id="iv-deploy">Deploy: scripts and download</button></div>
         <h4 style="margin:14px 0 4px">Numbered connections</h4>
-        <div class="iv-legend">${infraDoc.legend.map(x => `<div class="iv-row" data-edge="${esc(x.id)}" data-from="${esc(x.from)}" data-to="${esc(x.to)}" data-label="${esc(x.label)}" title="Click to light up this connection"><span class="id-k" style="border-color:${x.color};border-top-style:${x.pattern === "solid" ? "solid" : x.pattern}"></span><b>${x.n}</b> ${esc(x.fromName)} → ${esc(x.toName)}: ${esc(x.label)}</div>`).join("")}</div>`;
+        <div class="iv-legend">${infraDoc.legend.map(x => `<div class="iv-row" data-edge="${esc(x.id)}" data-from="${esc(x.from)}" data-to="${esc(x.to)}" data-label="${esc(x.label)}" title="Click to light up this connection"><span class="id-k" style="border-color:${x.color};border-top-style:${x.pattern === "solid" ? "solid" : x.pattern}"></span><b>${x.n}</b> ${esc(x.fromName)} → ${esc(x.toName)}: ${esc(x.label)}${x.hidden ? ' <span class="iv-hidden" title="Not drawn on the diagram: it reaches every pod. Click to light it up.">not drawn</span>' : ""}</div>`).join("")}</div>`;
     wireReview($("iv-side"), m);
     $("iv-deploy").onclick = () => openDeploy();
     $("iv-side").querySelectorAll(".iv-row").forEach(r => r.onclick = () => {

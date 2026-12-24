@@ -542,6 +542,37 @@
       [...text.matchAll(/configMap:\s*(?:\{\s*)?\n?\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "mounted as files"));
       if (uses.length) n.uses = uses;
     });
+    // Connections the drawing leaves out: each reaches every pod, so it is a numbered line that is not
+    // drawn. It is in the list, it lights up when opened, and the design document lists it.
+    const lbl = Object.fromEntries(nodes.map(n => [n.id, n.label]));
+    const podIds = (m.nodes || []).map(n => n.id).filter(id => allWork.includes(id) && nodes.some(n => n.id === id));
+    const podFile = (id) => { const n = nodes.find(x => x.id === id); const f = n && (n.code || []).find(c => /\.yaml$/.test(c.file)); return f ? f.file : null; };
+    const usedBy = (obj) => nodes.filter(n => (n.uses || []).some(u => u.to === obj)).map(n => n.id);
+    const saAssoc = legend.find(x => x.from === "sa");
+    const NOT_DRAWN = [
+      { from: "sa", to: usedBy("sa"), kind: "security", title: "the pod runs as this ServiceAccount, which gives it the IAM role",
+        why: `Kubernetes gives every pod an identity, its ServiceAccount. The Pod Identity association${saAssoc ? ` (line ${saAssoc.n})` : ""} links this name to the IAM role, so running as it is how the pod gets its AWS permissions.`,
+        used: "When the pod starts, and each time it calls AWS.", find: "serviceAccountName" },
+      { from: "cm", to: usedBy("cm"), kind: "config", title: `mounts the training script (ConfigMap ${lbl.cm || ""}) as files in /app`,
+        why: "The script travels as a ConfigMap, so changing it needs no new image build.", used: "When the pod starts; the pod runs the script from /app.", find: lbl.cm },
+      { from: "secret", to: usedBy("secret"), kind: "security", title: `gives the pod the Hugging Face token from the Secret ${lbl.secret || ""} as HF_TOKEN`,
+        why: "The token is needed to download gated models. A Secret keeps it out of the images, the logs and the settings.", used: "When the pod starts; the script uses it when it downloads from the Hub.", find: lbl.secret },
+      { from: "pvc", to: usedBy("pvc"), kind: "config", title: `gives the pod the bucket, the Region and your settings from the ConfigMap ${lbl.pvc || ""} as environment variables`,
+        why: "One place holds the settings every job reads, so no job file has them written in.", used: "When the pod starts.", find: lbl.pvc },
+      { from: "ecr", to: podIds, kind: "data", title: "the machine downloads this pod's container image",
+        why: "The program in a pod is a container image. It is built into your own Amazon ECR, in the same Region, so machines pull it quickly and without Docker Hub's limits.", used: "When the pod starts on a machine that does not have the image yet.", find: "image:" },
+      { from: "karpenter", to: podIds, kind: "control", title: "starts the machine this pod runs on when the pod is waiting",
+        why: "Machines cost money only while a pod needs them: Auto Mode starts one for a waiting pod and removes it when it is empty.", used: "When the pod is created and no machine of its node pool has room.", find: "nodeSelector" },
+    ];
+    NOT_DRAWN.forEach(r => (r.to || []).forEach(pid => {
+      if (!nodes.some(n => n.id === r.from) || !nodes.some(n => n.id === pid)) return;
+      const key = r.from + ">" + pid + ">hidden", file = podFile(pid);
+      legend.push({ n: legend.length + 1, id: "e" + hash(key), from: r.from, to: pid, label: r.title, kind: r.kind, hidden: true });
+      edges.push({ id: "e" + hash(key), source: { node: r.from, port: "out_a" }, target: { node: pid, port: "in_a" }, label: String(legend.length), hidden: true,
+        title: r.title, why: r.why, used: r.used, note: "Not drawn on the diagram: this connection reaches every pod, so a line for each would crowd the picture. It is listed here and in the design document.",
+        ...(file && r.find ? { where: { file, find: r.find, say: `the line in ${file} that sets it up` } } : {}),
+        flow: "data", style: { pattern: PATTERN[r.kind] || "solid", color: colors[r.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
+    }));
     // When each permission is used. A permission line (IAM role to a service) carries nothing: it says
     // what the role may do. It is used by the data lines that reach that service, so name them by number.
     const nameOf0 = Object.fromEntries(nodes.map(n => [n.id, n.label]));
@@ -569,7 +600,7 @@
     // whenever that makes the lines shorter, until no swap helps. Parts stay in their frames.
     const slotGroups = [(m.external || []).map(o => o.id), (m.aws || []).map(o => o.id), addonIds, cfgIds].filter(g => g.length > 1);
     const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
-    const lineLength = () => edges.reduce((acc, e) => { const a = byId[e.source.node], b = byId[e.target.node];
+    const lineLength = () => edges.filter(e => !e.hidden).reduce((acc, e) => { const a = byId[e.source.node], b = byId[e.target.node];
       return acc + Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }, 0);
     for (let pass = 0, better = true; better && pass < 6; pass++) {
       better = false;
@@ -713,29 +744,16 @@
       ["HF_TOKEN|HF_HOME", "The Hugging Face token for model downloads, or where downloaded models are kept."],
       ["^name: rl-canvas-settings|rl-canvas-settings", "The settings ConfigMap: the bucket name, the Region and your settings, given to every container as environment variables."],
     ];
-    // The connections the drawing leaves out on purpose, for the design document: each would draw a line
-    // into every pod or every machine. Who uses each object is read from the pods' own manifests.
-    const podName = (n) => { const g = groups.find(x => /^g-pod-/.test(x.id) && (x.node_ids || []).includes(n.id)); return g ? g.label.replace(/^Pod: /, "") : n.label; };
-    const usersOf = (id) => nodes.filter(n => (n.uses || []).some(u => u.to === id)).map(podName);
-    const saLine = legend.find(x => x.from === "sa");
-    // key: [to whom, what it does, why it is not drawn, where to see it, needs a pod that uses it]
-    const WHY_HIDDEN = {
-      "karpenter>pools": ["every machine", "starts a machine when a pod is waiting for one, and removes it when it is empty", "EKS Auto Mode starts every machine this way, so the line would go to each one. The machines are drawn inside the node pool Auto Mode starts them in.", "The node pools and machines in the diagram, and section 5 of the physical design."],
-      "ecr>pools": ["every machine, for each pod it runs", "holds the container images; a machine downloads a pod's image when the pod starts there", "Each machine pulls the image of every pod it runs, so the line would go to every pod.", "Each pod's Properties (Pod spec: \"image pulled from Amazon ECR\") and section 6 of the physical design."],
-      "cm>workloads": ["", "gives the training script to the pod as a file in /app", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
-      "secret>workloads": ["", "gives the pod the Hugging Face token as the environment variable HF_TOKEN", "Every pod that uses it would need its own line.", "Hover the Secret or a pod in the diagram; each pod's Pod spec.", true],
-      "pvc>workloads": ["", "gives the pod the bucket name, the Region and your settings as environment variables", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
-      // S3 is not listed: every copy between S3 and a pod is drawn as its own numbered line.
-    };
+    // The connections the drawing leaves out on purpose, for the design document: one row per object,
+    // built from the not-drawn lines above so the document and the canvas always agree.
+    const podName = (id) => { const g = groups.find(x => /^g-pod-/.test(x.id) && (x.node_ids || []).includes(id)); return g ? g.label.replace(/^Pod: /, "") : nameOf[id]; };
     const hidden = [];
-    (m.infraLinks || []).forEach(l => {
-      const w = WHY_HIDDEN[l.from + ">" + l.to]; if (!w) return;
-      const users = [...new Set(usersOf(l.from))];
-      if (w[4] && !users.length) return;   // no pod of this design uses it, so there is no connection to leave out
-      hidden.push({ from: nameOf[l.from] || l.from, to: users.length ? users.join(", ") : w[0], what: w[1], why: w[2], where: w[3] });
+    edges.filter(e => e.hidden).forEach(e => {
+      let row = hidden.find(h => h.src === e.source.node);
+      if (!row) hidden.push(row = { src: e.source.node, from: nameOf[e.source.node], to: [], lines: [], what: e.title.replace(/^the machine /, "").replace(/this pod's/, "each pod's"), why: e.why, where: "Its numbered lines in the list of connections; open one to light it up." });
+      row.to.push(podName(e.target.node)); row.lines.push(e.label);
     });
-    const saUsers = [...new Set(usersOf("sa"))];
-    if (saUsers.length) hidden.push({ from: `ServiceAccount ${nameOf.sa}`, to: saUsers.join(", "), what: `the pods run as it, which is what gives them the IAM role${saLine ? ` (line ${saLine.n} shows that link)` : ""}`, why: "Every pod that uses it would need its own line.", where: "Hover the ServiceAccount or a pod in the diagram; each pod's Pod spec." });
+    hidden.forEach(h => { h.to = [...new Set(h.to)].join(", "); h.where = `Lines ${h.lines.join(", ")} in the list of connections (marked "not drawn"); open one to light it up.`; });
     return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [], line_notes: LINE_NOTES, hidden,
       legend: legend.map(x => ({ ...x, fromName: nameOf[x.from], toName: nameOf[x.to], color: colors[x.kind] || colors.data, pattern: PATTERN[x.kind] || "solid" })) };
   }

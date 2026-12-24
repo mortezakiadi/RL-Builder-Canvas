@@ -2427,8 +2427,11 @@
       }).sort((a, b) => b.score - a.score || a.i - b.i);
   }
   function renderSeeds(body, node) {
-    const ranked = rankSeeds(node); if (!ranked.length) return;
+    const ranked = rankSeeds(node);
     const key = seedValueKey(node), cur = key ? String((node.params || {})[key] || "") : "";
+    // The part's own file, from your Project Code: shown first, read from your project folder, never copied here.
+    const own = /\.(jsonl|json|csv|parquet)$/i.test(cur) && !/^s3:/.test(cur) ? cur : "";
+    if (!ranked.length && !own) return;
     body.appendChild(sectionLabel("Seed datasets for this part"));
     const hint = document.createElement("p"); hint.className = "muted"; hint.style = "font-size:11px;margin:0 0 6px";
     hint.textContent = "Real public datasets, best fit first for what is on your canvas. Rows shows a sample kept in this repo; Use it puts the dataset in this part; Ask opens the tutor on it.";
@@ -2437,6 +2440,17 @@
     let showAll = false;
     const draw = () => {
       list.innerHTML = "";
+      if (own) {
+        const row = document.createElement("div"); row.className = "seed-row in-use";
+        row.innerHTML = `<div class="seed-top"><b>${escapeHtml(own)}</b><span class="seed-tag use">in use</span></div>
+          <div class="seed-meta"><span class="seed-tag own">your data</span> from your Project Code</div>
+          <div class="seed-what">This part reads this file from your project folder. Its rows are read from your computer and never copied into the canvas repository.</div>`;
+        const acts = document.createElement("div"); acts.className = "seed-acts";
+        [["Rows", "Look at the file's rows (needs the project folder set in Deploy, step 2)", () => post({ type: "own_view", path: own, part: node.type_id })],
+         ["Ask", "Ask the tutor to explain this file with its rows", () => post({ type: "own_ask", path: own, part: node.type_id })]]
+          .forEach(([l, t, f]) => { const b = document.createElement("button"); b.className = "tb"; b.textContent = l; b.title = t; b.onclick = f; acts.appendChild(b); });
+        row.appendChild(acts); list.appendChild(row);
+      }
       (showAll ? ranked : ranked.slice(0, 5)).forEach(({ sd, fits }) => {
         const inUse = key && cur && (cur === seedValue(sd, key) || cur === sd.hf);
         const row = document.createElement("div"); row.className = "seed-row" + (inUse ? " in-use" : "");

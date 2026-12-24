@@ -433,3 +433,5 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .assoc-dim-lines { opacity: .25; transition: opacity .2s; }
 
 path.edge.assoc-dim-line { opacity: .2; transition: opacity .2s; }
+
+.seed-tag.own { background: #4c1d95; color: #ede9fe; }

@@ -73,6 +73,20 @@
       sd.caution ? `Caution: ${sd.caution}` : "", sd.no_copy_reason ? `No rows are kept in the repo: ${sd.no_copy_reason}` : "",
       `It fits these canvas parts: ${(sd.icons || []).join(", ")}; picked for: ${(sd.boost || []).join(", ")}.`].filter(Boolean).join("\n");
   }
+  // Your own data file (from your Project Code): read from your project folder through serve.py.
+  function ownFolder() {
+    const name = graph.name || $("design-name").value || "Untitled";
+    const ps = projectSettings(name); if (ps && ps.project_dir) return ps.project_dir;
+    try { const mm = RLInfra.build(graph, cat, settingsFor(name)); return mm.needs.project ? mm.needs.project.folder : ""; } catch (e) { return ""; }
+  }
+  async function askOwn(path, partId) {
+    let rows = [], total = 0, note = "";
+    try { const d = await api("/api/data/preview", { method: "POST", body: JSON.stringify({ folder: ownFolder(), path, offset: 0, limit: 3 }) }); rows = d.rows || []; total = d.total || 0; }
+    catch (e) { note = ` (its rows could not be read: ${e.message})`; }
+    const part = partId && cat.components[partId] ? cat.components[partId].display_name : "the pipeline";
+    const ref = `The file ${path} is the user's own data, from their Project Code, used by ${part}${note}.` + (rows.length ? ` It has ${total} rows. The first rows:\n${rows.map(r => clipRow(r, 1500)).join("\n")}` : "");
+    openChat(true); sendChat(`Teach me my data file ${path}: what a row looks like, how ${part} reads it, and what to check before training on it.`, ref);
+  }
   const clipRow = (r, n) => { const t = JSON.stringify(r); return t.length > n ? t.slice(0, n) + "…" : t; };
   async function askSeed(sd, partId, row) {
     const rows = row ? [row] : (await seedSample(sd)).slice(0, 3);
@@ -136,6 +150,8 @@
       case "request_teach": showLesson(m.type_id); break;
       case "seed_view": { const sd = seedById(m.id); if (sd) openDataViewer({ part: sd.title, path: sd.hf || sd.repo || sd.id, seed: sd }, ""); break; }
       case "seed_ask": { const sd = seedById(m.id); if (sd) askSeed(sd, m.part); break; }
+      case "own_view": openDataViewer({ part: "Your data: " + m.path, path: m.path }, ownFolder()); break;
+      case "own_ask": askOwn(m.path, m.part); break;
       case "guide_done":
         if (m.demo && demoScenario) {
           // Redraw the finished pipeline in its clean, boxed pattern layout.
@@ -975,7 +991,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=111";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=112";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

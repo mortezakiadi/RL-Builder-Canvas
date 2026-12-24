@@ -425,7 +425,12 @@
     const nodes = [], edges = [], groups = [];
     // AWS services and outside services the kit uses but does not create
     const MANAGED = { judge: "Not created by the kit: Amazon Bedrock is a managed AWS service that is already there. The kit only gives the pods permission to call it and tells your code which models to use:",
-      hub: "Not created by the kit: the Hugging Face Hub is a public service. The jobs download the base model and public datasets from it." };
+      hub: "Not created by the kit: the Hugging Face Hub is a public service. The jobs download the base model and public datasets from it.",
+      // Parts EKS Auto Mode runs itself: no file of the kit creates them; deploy/cluster.yaml only turns Auto Mode on.
+      nvidia: "Not created by any file: EKS Auto Mode installs the NVIDIA driver and device plugin on every GPU machine it starts. The only setting the kit writes is autoModeConfig enabled: true in deploy/cluster.yaml, below. A pod gets a GPU by asking for nvidia.com/gpu in its manifest:",
+      karpenter: "Not created by any file: EKS Auto Mode runs its own managed Karpenter. The kit turns Auto Mode on in deploy/cluster.yaml, below, and describes the GPU machines it may start in k8s/03-node-pools.yaml:",
+      podid: "Not created by any file: EKS Auto Mode runs the Pod Identity agent on every machine. The kit turns Auto Mode on in deploy/cluster.yaml, below, and links the ServiceAccount to the IAM role in deploy/setup.sh:",
+      nitro: "Not created by any file: EKS Auto Mode provides the Nitro Sandbox runtime from Kubernetes 1.36. The kit turns Auto Mode on in deploy/cluster.yaml, below; a pod asks for it with runtimeClassName in its manifest:" };
     // The Kubernetes kind of each namespace object, printed under its name so the icon is never a guess.
     const KIND_OF = { sa: "ServiceAccount", secret: "Secret", cm: "ConfigMap", pvc: "ConfigMap", netpol: "NetworkPolicy", quota: "ResourceQuota" };
     const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files), ...(KIND_OF[id] ? { kind_label: KIND_OF[id] } : {}), ...(MANAGED[id] ? { code_title: MANAGED[id] } : {}) }); return id; };
@@ -564,6 +569,16 @@
       { from: "karpenter", to: podIds, kind: "control", title: "starts the machine this pod runs on when the pod is waiting",
         why: "Machines cost money only while a pod needs them: Auto Mode starts one for a waiting pod and removes it when it is empty.", used: "When the pod is created and no machine of its node pool has room.", find: "nodeSelector" },
     ];
+    // GPU pods get their GPUs through the NVIDIA device plugin; sandboxed pods run in the Nitro Sandbox runtime.
+    const gpuOf = (id) => { const n = nodes.find(x => x.id === id); const t = (n && (n.code || []).map(c => c.text || "").join("\n")) || ""; const g = /nvidia\.com\/gpu:\s*"?(\d+)/.exec(t); return g ? Number(g[1]) : 0; };
+    const sandboxed = (id) => { const n = nodes.find(x => x.id === id); return /runtimeClassName:\s*(?!none)[\w-]+/.test(((n && n.code) || []).map(c => c.text || "").join("\n")); };
+    NOT_DRAWN.push(
+      { from: "nvidia", to: podIds.filter(id => gpuOf(id) > 0), kind: "control", title: "makes the machine's GPUs something this pod can ask for (nvidia.com/gpu)",
+        why: "Kubernetes knows nothing about GPUs by itself. The device plugin on each GPU machine tells Kubernetes how many GPUs the machine has, so a pod that asks for nvidia.com/gpu is placed on a machine with a free one and gets that GPU.",
+        used: "When the pod is placed on a machine, and while it runs.", find: "nvidia.com/gpu" },
+      { from: "nitro", to: podIds.filter(sandboxed), kind: "security", title: "runs this pod inside its own Nitro Sandbox, a small virtual machine",
+        why: "The pod runs code the model wrote. A virtual machine per pod keeps that code away from the machine and from the other pods.",
+        used: "Every time the pod starts.", find: "runtimeClassName" });
     NOT_DRAWN.forEach(r => (r.to || []).forEach(pid => {
       if (!nodes.some(n => n.id === r.from) || !nodes.some(n => n.id === pid)) return;
       const key = r.from + ">" + pid + ">hidden", file = podFile(pid);

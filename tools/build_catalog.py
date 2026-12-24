@@ -326,6 +326,7 @@ INFRA = [  # id, name, icon (vendor/icons/... or None for a letter badge), lette
     ("infra_podid", "Pod Identity agent", None, "ID", "#7c3aed", "Built into Auto Mode; gives pods the IAM role."),
     ("infra_kuberay", "KubeRay operator", None, "Ray", "#028CF0", "Runs RayJobs for veRL and OpenRLHF."),
     ("infra_gvisor", "gVisor (runsc)", None, "gV", "#4285f4", "Sandboxed container runtime for model-written code."),
+    ("infra_nitro", "Nitro Sandbox runtime", None, "NS", "#d97706", "Built into EKS Auto Mode from Kubernetes 1.36: a pod with runtimeClassName isolated-sandbox runs in its own small virtual machine, kept apart by the Nitro hypervisor."),
     ("infra_keda", "KEDA", None, "KEDA", "#326ce5", "Starts agent sandbox pods while tries wait in the queue, and removes them when it is empty."),
     ("infra_sqs", "Amazon SQS queue", None, "SQS", "#E7157B", "Holds one message per agent try until a sandbox takes it."),
     ("infra_sa", "ServiceAccount", "k8s/sa.svg", "", "#326ce5", "The identity the pods run as; linked to the IAM role."),
@@ -578,8 +579,11 @@ def main():
     # The agentic RL kit (gym, agent harness, runner, trainer, manifests): files the deployment kit copies as they are.
     kit = {}
     kdir = os.path.join(ROOT, "kit")
-    for d, _ds, fs in os.walk(kdir):
+    for d, ds, fs in os.walk(kdir):
+        ds[:] = [x for x in ds if x != "__pycache__"]
         for f in sorted(fs):
+            if f.endswith(".pyc"):
+                continue
             p = os.path.join(d, f)
             kit[os.path.relpath(p, kdir).replace(os.sep, "/")] = open(p, encoding="utf-8").read()
     write("agentic_kit.json", kit)

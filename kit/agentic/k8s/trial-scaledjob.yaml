@@ -1,7 +1,8 @@
 # One pod per try. KEDA starts a Job for each message waiting in the SQS queue (at most MAX_PARALLEL at once).
 # In the pod: fetch takes one message, the gym (MCP server) runs as a sidecar, the agent harness runs the try
 # against the vLLM server, then the verifier grades it and saves the trial to S3.
-# EKS Auto Mode nodes cannot run gVisor, so the pod is a plain container; it is deleted after the try.
+# The pod runs in its own Nitro Sandbox (runtimeClassName isolated-sandbox): a small virtual machine per pod, built into
+# EKS Auto Mode from Kubernetes 1.36. All containers of the pod share that one sandbox. The pod is deleted after the try.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledJob
 metadata: {name: trial, namespace: rl-canvas}
@@ -23,6 +24,7 @@ spec:
       metadata: {labels: {app: trial}}
       spec:
         restartPolicy: Never
+        runtimeClassName: RUNTIME_CLASS
         serviceAccountName: rl-trainer
         nodeSelector: {eks.amazonaws.com/compute-type: auto}
         initContainers:
@@ -43,9 +45,9 @@ spec:
             resources: {requests: {cpu: 250m, memory: 128Mi}}
           - name: agent
             image: YOUR_REGISTRY/rl-canvas-agent:v1
-            env: [{name: LLM_BASE_URL, value: "http://vllm-agent.rl-canvas.svc:8000/v1"}, {name: MAX_TURNS, value: "MAX_TURNS"}]
+            env: [{name: LLM_BASE_URL, value: "http://vllm-agent.rl-canvas.svc:8000/v1"}, {name: MAX_TURNS, value: "MAX_TURNS"}, {name: MAX_TOKENS, value: "512"}]
             volumeMounts: [{name: logs, mountPath: /logs}]
-            resources: {requests: {cpu: TRIAL_CPU, memory: 256Mi}}
+            resources: {requests: {cpu: "TRIAL_CPU", memory: 256Mi}}
         containers:
           - name: verifier
             image: YOUR_REGISTRY/rl-canvas-runner:v1

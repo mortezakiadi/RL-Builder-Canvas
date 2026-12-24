@@ -304,8 +304,8 @@
         message: "Multi-turn tries with tool calls need veRL's Agent Loop. TRL's GRPO trains on single answers." });
       v.nodes.filter(n => n.type_id === "reward_shaping" && P(n, "potential_based") === false).forEach(n => out.push({ rule_id: "shaping_not_potential", severity: "warning", node_id: n.id,
         message: `${name(v, n)} is not potential-based, so its extra points can change which behaviour is best: the agent may learn to collect them instead of finishing the task.` }));
-      v.nodes.filter(n => n.type_id === "sandbox_pool" && P(n, "isolation") !== "plain container").forEach(n => out.push({ rule_id: "no_gvisor_on_auto_mode", severity: "warning", node_id: n.id,
-        message: "EKS Auto Mode nodes cannot run gVisor or microVMs, so the deployment kit runs each try in a plain container that is deleted afterwards. Set Isolation to plain container to match, or run on nodes you manage." }));
+      v.nodes.filter(n => n.type_id === "sandbox_pool" && /gVisor|Firecracker/.test(P(n, "isolation") || "")).forEach(n => out.push({ rule_id: "no_gvisor_on_auto_mode", severity: "warning", node_id: n.id,
+        message: "EKS Auto Mode nodes cannot run gVisor or your own Firecracker, so the deployment kit runs each try in a Nitro Sandbox instead: a small virtual machine per pod, built into Auto Mode from Kubernetes 1.36. Set Isolation to Nitro Sandbox to match." }));
     }
     const tr = trainers(v);
     tr.forEach(t => {

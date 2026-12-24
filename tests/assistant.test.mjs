@@ -442,8 +442,8 @@ test("chat: a {{show:...}} link carries the parts and the order to light up, and
   assert.deepEqual(sh, { label: "the reward loop", chains: [["n2", "n4.rollout", "n3"], ["n9"]] });
   assert.match(html, />✨ the reward loop</);
 });
-test("agentic RL: the shipping-agent pipeline is wired, its boxes open, and Validate notes Auto Mode has no gVisor", () => {
-  const comp = load("composites.json").pattern_agentic_shipping;
+test("agentic RL: the incident-investigation pipeline is wired, its boxes open, and each try runs in a Nitro Sandbox", () => {
+  const comp = load("composites.json").pattern_agentic_incident_rca;
   const types = new Set(comp.nodes.map(n => n.type_id));
   for (const t of ["gym_environment", "agent_harness", "sandbox_pool", "harbor_runner", "step_reward", "reward_shaping", "agent_constitution", "trajectory_reward", "agent_eval"]) assert.ok(types.has(t), t);
   const boxes = load("containers.json");
@@ -452,6 +452,6 @@ test("agentic RL: the shipping-agent pipeline is wired, its boxes open, and Vali
     edges: comp.edges.map((e, i) => ({ id: "e" + i, source: { node: e.from, port: e.from_port }, target: { node: e.to, port: e.to_port } })) };
   const v = A.validate(g, cat);
   assert.ok(v.valid, JSON.stringify(v.issues.filter(i => i.severity === "error")));
-  assert.ok(v.issues.some(i => i.rule_id === "no_gvisor_on_auto_mode"));
+  assert.ok(!v.issues.some(i => i.rule_id === "no_gvisor_on_auto_mode"), "Nitro Sandbox is the default, so no gVisor warning");
   assert.ok(!v.issues.some(i => ["runner_not_used", "gym_without_runner", "agentic_needs_verl", "no_eval"].includes(i.rule_id)));
 });

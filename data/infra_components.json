@@ -253,6 +253,29 @@
   "infra": true
  },
  {
+  "id": "infra_nitro",
+  "display_name": "Nitro Sandbox runtime",
+  "category": "Infrastructure",
+  "description": "Built into EKS Auto Mode from Kubernetes 1.36: a pod with runtimeClassName isolated-sandbox runs in its own small virtual machine, kept apart by the Nitro hypervisor.",
+  "icon": "icons/infra_nitro.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
   "id": "infra_keda",
   "display_name": "KEDA",
   "category": "Infrastructure",

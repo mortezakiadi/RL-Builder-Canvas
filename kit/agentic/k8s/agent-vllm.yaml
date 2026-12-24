@@ -17,7 +17,7 @@ spec:
       containers:
         - name: vllm
           image: vllm/vllm-openai:v0.35.0
-          args: ["--model=AGENT_MODEL", "--dtype=half", "--max-model-len=8192", "--gpu-memory-utilization=0.85",
+          args: ["--model=AGENT_MODEL", "--dtype=half", "--max-model-len=16384", "--gpu-memory-utilization=0.85",
                  "--enable-auto-tool-choice", "--tool-call-parser=hermes", "--enable-lora", "--max-lora-rank=16",
                  "--max-loras=2", "--port=8000"]
           env:
@@ -25,7 +25,7 @@ spec:
             - {name: VLLM_ALLOW_RUNTIME_LORA_UPDATING, value: "True"}
           ports: [{name: http, containerPort: 8000}]
           readinessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 5, failureThreshold: 240}
-          resources: {limits: {nvidia.com/gpu: 1}, requests: {cpu: "2", memory: 12Gi}}
+          resources: {limits: {nvidia.com/gpu: 1}, requests: {cpu: "2", memory: 20Gi}}
           volumeMounts: [{name: cache, mountPath: /cache}, {name: shm, mountPath: /dev/shm}, {name: adapters, mountPath: /adapters}]
         - name: sync
           image: YOUR_REGISTRY/rl-canvas-runner:v1

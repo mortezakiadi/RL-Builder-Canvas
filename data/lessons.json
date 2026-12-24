@@ -788,7 +788,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping",
+    "agentic_incident_rca",
     "grpo_rlvr",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
@@ -4025,7 +4025,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping",
+    "agentic_incident_rca",
     "best_of_n_prm",
     "classic_rlhf_ppo",
     "grpo_rlvr",
@@ -4482,7 +4482,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
@@ -4502,7 +4502,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping",
+    "agentic_incident_rca",
     "grpo_rlvr",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
@@ -5105,7 +5105,7 @@
  },
  "task_set": {
   "plain": "The jobs for the agent. Each is a short instruction plus a grader. Keep some tasks aside that training never sees, so the evaluation measures real skill, not memory.",
-  "example": "160 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 40 held-out tasks with orders the agent never saw.",
+  "example": "64 training incidents like \"Alert: api-gateway error rate above 5%\" and 40 held-out incidents, some with faults in services where training never showed them.",
   "role": "Feeds the trainer's prompts input, and the held-out part feeds Agent Evaluation.",
   "parts": {},
   "order": [],
@@ -5125,13 +5125,13 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "gym_environment": {
   "plain": "A gym is a folder: the world's data, the tools that read and change it, the tasks and a grader. The agent changes the world only through the tools, and the grader scores the world at the end.",
-  "example": "Order O-2 weighs 8 kg. Shipping it with ups (max 10 kg, $10) scores 1.0, with fedex (max 30 kg, $20) 0.4 because it works but costs more, and with usps (max 5 kg) 0 because the booking is refused and the try ends.",
+  "example": "The alert is on api-gateway, but the fault is a full disk on orders-db. Naming orders-db with disk_full scores 1.0, naming orders-db with slow_query 0.4, and naming api-gateway, which only suffers from the fault, 0.",
   "role": "Its tools go to the Agent Harness; its grader's score is the outcome reward for the Trajectory Reward.",
   "parts": {},
   "order": [],
@@ -5140,7 +5140,7 @@
     "ref": "world",
     "type_id": "g_world",
     "role": "noweights",
-    "why": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+    "why": "The world the agent investigates, built from one incident's spec: the services, their metrics, logs, deploys and configs. The gym records every call so the grader can check the investigation.",
     "allowed": [
      "g_world"
     ],
@@ -5197,7 +5197,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
@@ -5290,14 +5290,14 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "sandbox_pool": {
   "plain": "Each try needs its own clean copy of the world, or one try's changes would leak into the next. A queue holds the tries waiting to run, and KEDA starts sandbox pods while the queue has messages.",
   "example": "A step with 8 tasks and 8 tries each puts 64 messages in the queue. With at most 64 sandboxes, all 64 run at once and the queue is empty after about one try's time.",
-  "role": "Gives the Runner somewhere safe to run tries. On EKS: SQS queue, KEDA ScaledJob, gVisor runtime, network rules.",
+  "role": "Gives the Runner somewhere safe to run tries. On EKS: SQS queue, KEDA ScaledJob, a Nitro Sandbox per pod, network rules.",
   "parts": {},
   "order": [],
   "box": [
@@ -5327,7 +5327,7 @@
     "ref": "isolation",
     "type_id": "s_isolation",
     "role": "noweights",
-    "why": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+    "why": "A Nitro Sandbox gives each try its own small virtual machine with its own kernel, and network rules let it reach only the model server.",
     "allowed": [
      "s_isolation"
     ],
@@ -5346,13 +5346,13 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "harbor_runner": {
   "plain": "The runner does the same thing for every try: start a sandbox, let the agent work, run the grader, save the trial. Because every gym has the same shape, one runner can run any gym and scores can be compared.",
-  "example": "8 tries per task is the GRPO group. If 3 of 8 tries ship with ups (1.0), 4 with fedex (0.4) and 1 fails (0), the group average is (3 + 1.6 + 0) / 8 = 0.575.",
+  "example": "8 tries per task is the GRPO group. If 3 of 8 tries name the right service and cause (1.0), 2 the right service only (0.4) and 3 a wrong service (0), the group average is (3 + 0.8 + 0) / 8 = 0.475.",
   "role": "Its scored trajectories go to the trainer's add-ons port, in place of single answers.",
   "parts": {},
   "order": [],
@@ -5413,13 +5413,13 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "step_reward": {
   "plain": "A score for each step, not only the end. It tells the trainer which actions in a run were good, which matters when runs are long and success is rare.",
-  "example": "A run that calls ship without looking up the weight first, and gets lucky, still loses the step points for skipping the lookup.",
+  "example": "A run that names checkout without ever opening checkout's logs or metrics loses a step point, even when the guess happens to be right.",
   "role": "One of the inputs of the Trajectory Reward. Lightman et al. 2023 (arXiv 2305.20050) showed step-level checks beat outcome-only checks for maths.",
   "parts": {},
   "order": [],
@@ -5434,7 +5434,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
@@ -5443,7 +5443,7 @@
    "F([[st]], s_{t+1}) = [[gam]]\\,[[Phi]](s_{t+1}) - [[Phi]]([[st]])"
   ],
   "plain": "Shaping adds small points along the way. Written as {{gam:γ}} times the next state's {{Phi:progress}} minus this state's progress, the extra points add up to a fixed amount over any run, so they speed learning without changing which behaviour is best (Ng, Harada and Russell, 1999).",
-  "example": "With Φ = 0, then 0.5 after get_order, then 1 after ship, and γ = 1: the two steps earn 0.5 and 0.5. A run that loops on get_order earns 0 for the repeats, and the per-call cost of -0.02 makes each repeat cost a little.",
+  "example": "With Φ = 0, then 0.5 after the agent first looks at the faulty service, then 1 after it names it, and γ = 1: the two steps earn 0.5 and 0.5. A run that keeps searching the same logs earns 0 for the repeats, and the per-call cost of -0.02 makes each repeat cost a little.",
   "role": "One of the inputs of the Trajectory Reward.",
   "parts": {
    "st": {
@@ -5464,7 +5464,7 @@
     "color": "#c084fc",
     "name": "Phi: the progress measure",
     "say": "phi: \"fye\"",
-    "what": "Φ (phi) gives each state of the world a progress number, for example 0 at the start, 0.5 once the weight is known, 1 when shipped."
+    "what": "Φ (phi) gives each state of the investigation a progress number, for example 0 at the start, 0.5 once the faulty service has been looked at, 1 once it is named."
    }
   },
   "order": [
@@ -5483,13 +5483,13 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "agent_constitution": {
   "plain": "Constitutional AI with rules for actions instead of for text. A judge model reads each action, or the whole run, against the written rules. A broken rule can cost points, zero the run, or count toward a hard limit.",
-  "example": "Rule 1 says never ship before reading the weight. A run that ships blind breaks it once: with a penalty of 0.5, a score of 1.0 becomes 0.5, even though the right carrier was picked by luck.",
+  "example": "Rule 2 says do not blame a service only because it was deployed recently. A run that names the latest deploy without looking at it breaks it once: with a penalty of 0.5, its score drops by 0.5.",
   "role": "One of the inputs of the Trajectory Reward, or the cost of a Constraint. Bai et al. 2022 (arXiv 2212.08073) introduced Constitutional AI.",
   "parts": {},
   "order": [],
@@ -5504,7 +5504,7 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
@@ -5649,13 +5649,13 @@
     }
    ],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "agent_eval": {
   "plain": "Runs the trained agent on tasks it never trained on, several tries each, and reports how often it succeeds, how many steps and tool calls it needs, and how often it breaks a rule.",
-  "example": "40 held-out tasks × 4 tries = 160 runs. 136 succeed: success rate 85%, with 2.1 tool calls per run on average.",
+  "example": "40 held-out incidents × 2 tries = 80 runs. 36 name the right service and cause: success rate 45%, with 9 tool calls per run on average.",
   "role": "The number you report. Use a judge the agent never trained against.",
   "parts": {},
   "order": [],
@@ -5675,12 +5675,12 @@
    ],
    "before": [],
    "scenarios": [
-    "agentic_shipping"
+    "agentic_incident_rca"
    ]
   }
  },
  "g_world": {
-  "plain": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+  "plain": "The world the agent investigates, built from one incident's spec: the services, their metrics, logs, deploys and configs. The gym records every call so the grader can check the investigation.",
   "role": "Inside a box: open the box on the canvas to see it.",
   "parts": {},
   "order": [],
@@ -5830,7 +5830,7 @@
   }
  },
  "s_isolation": {
-  "plain": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+  "plain": "A Nitro Sandbox gives each try its own small virtual machine with its own kernel, and network rules let it reach only the model server.",
   "role": "Inside a box: open the box on the canvas to see it.",
   "parts": {},
   "order": [],

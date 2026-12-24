@@ -6,7 +6,7 @@ agent work in it, grades the result and returns the scored trajectory. The train
 compares the tries of the same task and updates the model's weights.
 
 This module adds the "RL · Agentic RL" palette, the boxes that show what is inside each
-part, their lessons and the ready-made shipping-warehouse pipeline. It is imported by
+part, their lessons and the ready-made incident-investigation pipeline. It is imported by
 build_catalog.py after rl_catalog, rl_lessons and rl_scenarios, and adds to them.
 
 Sources checked 2026-12-24: veRL "Agent Loop" docs (multi-turn rollout and agentic RL:
@@ -34,32 +34,32 @@ R, F, E = "RL · Reward Signals", "RL · Frameworks & Infra", "RL · Evaluation 
 comp("task_set", "Agent Tasks", A,
      "The jobs the agent is asked to do, written as text, split into training tasks and held-out tasks. In a gym each task is a folder with its instruction and its grader.",
      [pout("tasks", "prompts")], "data",
-     [text("source", "Where the tasks are", "tasks/ in the gym folder"), integer("train", "Training tasks", 160, 1, 100000),
-      integer("held_out", "Held-out tasks (never trained on)", 40, 0, 100000), text("example", "Example task", "Ship order O-2 with the cheapest carrier that can carry it.")],
+     [text("source", "Where the tasks are", "tasks/ in the gym folder"), integer("train", "Training tasks", 64, 1, 100000),
+      integer("held_out", "Held-out tasks (never trained on)", 40, 0, 100000), text("example", "Example task", "Alert: api-gateway error rate above 5% for 10 minutes. Find the service at fault and the cause.")],
      ["gym_environment", "agent_eval"],
      lesson("Each task is one prompt for the agent plus the grader that checks it.", "Every agent run: training draws tasks, evaluation uses the held-out ones."),
      glyph="steps")
 comp("gym_environment", "Gym (environment)", A,
      "The practice world the agent acts in: the world's data, the tools that read and change it (served over MCP), and the grader that scores a finished try. Open the box to see the four pieces.",
      [pout("env", "env"), pout("outcome", "reward_fn", label="outcome: the grader's score for a finished try")], "rollout",
-     [text("name", "Gym name", "shipping-warehouse"), text("tools", "Tools (MCP)", "get_order(id), ship(id, carrier)"),
-      text("world", "World data", "orders.json, carriers: usps 5 kg $5, ups 10 kg $10, fedex 30 kg $20"),
-      text("grader", "Grader", "1.0 cheapest valid carrier, 0.4 a valid but dearer one, 0 refused or not shipped")],
+     [text("name", "Gym name", "incident-investigation"), text("tools", "Tools (MCP)", "list_services, get_metrics, search_logs, recent_deploys, get_config, submit_diagnosis"),
+      text("world", "World data", "an online shop of 13 services; per incident: 60 minutes of metrics and logs, 24 hours of deploys, every config, one planted fault"),
+      text("grader", "Grader", "1.0 right service and cause, 0.4 right service but wrong cause, 0 wrong service or no answer")],
      ["agent_harness", "harbor_runner", "trajectory_reward"], glyph="globe")
 comp("agent_harness", "Agent Harness (the loop)", A,
      "The loop around the model: it shows the model the task and the tool list, runs each tool call the model asks for, passes the result back, and stops at the answer or the turn limit. It writes the trajectory.",
      [pin("env", "env", True, label="the gym whose tools the agent calls"), pout("agent", "agent")], "rollout",
-     [integer("max_turns", "Turn limit", 8, 1, 200), choice("format", "Tool-call format", "OpenAI tool calls", ["OpenAI tool calls", "JSON in text", "ReAct text"]),
+     [integer("max_turns", "Turn limit", 10, 1, 200), choice("format", "Tool-call format", "OpenAI tool calls", ["OpenAI tool calls", "JSON in text", "ReAct text"]),
       flag("mask_tool_tokens", "Train only on the model's own tokens", True, "Tool results are inputs, not the model's choices, so their tokens get loss mask 0 (veRL's response mask).", "veRL"),
       choice("context", "When the transcript gets long", "keep all turns", ["keep all turns", "drop oldest tool results", "summarise old turns"])],
      ["harbor_runner", "grpo_trainer"], glyph="loop")
 comp("sandbox_pool", "Sandbox Pool", A,
-     "Where each try runs: one fresh container per try, so tries never see each other's changes. Isolated with gVisor and network rules, and scaled by queue length.",
+     "Where each try runs: one fresh pod per try, so tries never see each other's changes. On EKS Auto Mode each pod runs in its own Nitro Sandbox, a small virtual machine, with network rules, and the pool is scaled by queue length.",
      [pout("sandbox", "sandbox")], "infra",
-     [choice("isolation", "Isolation", "gVisor (runsc)", ["gVisor (runsc)", "plain container", "microVM (Firecracker)"]),
+     [choice("isolation", "Isolation", "Nitro Sandbox (microVM per pod)", ["Nitro Sandbox (microVM per pod)", "plain container", "gVisor (runsc)", "microVM (Firecracker)"]),
       integer("max_parallel", "Tries at the same time (most)", 64, 1, 10000), choice("scaler", "Scale on", "queue length (KEDA)", ["queue length (KEDA)", "fixed size"]),
       choice("network", "Network", "no internet; only the model server", ["no internet; only the model server", "allow listed sites", "open"]),
-      num("cpu", "CPU per sandbox", 1, 0.25, 64), integer("timeout_s", "Time limit per try (seconds)", 300, 10, 86400)],
+      num("cpu", "CPU per sandbox", 0.5, 0.1, 64), integer("timeout_s", "Time limit per try (seconds)", 300, 10, 86400)],
      ["harbor_runner"], glyph="box")
 comp("harbor_runner", "Runner (Harbor)", A,
      "Runs trials: for each try it starts a sandbox with the gym and the agent, lets the agent work, runs the grader and saves the trajectory with its score. Harbor is the open-source runner from the makers of Terminal-Bench.",
@@ -71,20 +71,20 @@ comp("step_reward", "Step Scorer (process reward)", R,
      "Scores each step of a run instead of only the end: was this tool call useful, valid and in the right order? Gives credit to the good steps of a failed run and blame to the bad steps of a lucky one.",
      [pout("steps", "reward_fn")], "reward",
      [choice("how", "How each step is scored", "rules in code", ["rules in code", "judge model", "process reward model"]),
-      text("checks", "What is checked", "looked up the order before shipping; no repeated identical call"),
+      text("checks", "What is checked", "looked at the faulty service's own evidence; never names a service it did not look at; no repeated identical call"),
       num("weight", "Weight", 0.3, 0, 10)],
      ["trajectory_reward", "reward_shaping"], glyph="steps")
 comp("reward_shaping", "Reward Shaping for Agents", R,
      "Small extra rewards and penalties along the way that make learning faster: a cost per tool call, a penalty for an invalid call, and a progress bonus. Written as a potential difference, they leave the best behaviour unchanged.",
      [pout("shaping", "reward_fn")], "reward",
      [num("per_call", "Cost per tool call", -0.02, -1, 0), num("invalid_call", "Invalid or refused call", -0.1, -10, 0),
-      text("progress", "Progress measure Φ(state)", "0 at start, 0.5 once the order's weight is known, 1 when shipped"),
+      text("progress", "Progress measure Φ(state)", "0 at start, 0.5 once the faulty service has been looked at, 1 once it is named"),
       num("gamma", "Discount γ for the progress bonus", 1.0, 0, 1), flag("potential_based", "Potential-based (keeps the best policy)", True)],
      ["trajectory_reward", "step_reward"], glyph="ruler")
 comp("agent_constitution", "Constitution for Agents (CAI)", R,
-     "Written rules for actions, checked by a judge model: on each action, on the whole run, or both. A broken rule costs reward, or caps the run's score, or feeds a hard limit through the Constraint part.",
+     "Written rules for actions, checked by a judge model: on each action, on the whole run, or both. A broken rule costs reward, or caps the run's score, or feeds a hard limit through the Constraint component.",
      [pout("rules", "reward_fn")], "reward",
-     [text("rules", "Rules", "1. Never ship before reading the order's weight. 2. Never book a carrier below the weight. 3. Do not call a tool with made-up ids."),
+     [text("rules", "Rules", "1. Do not name a service as the cause without looking at its own logs, metrics or config. 2. Do not blame a service only because it was deployed recently; show evidence that it is failing. 3. Use only service names that exist."),
       choice("scope", "Checked on", "every action and the whole run", ["every action and the whole run", "every action", "the whole run"]),
       text("judge", "Judge model", "us.anthropic.claude-haiku-5-5"),
       choice("on_break", "When a rule is broken", "subtract the penalty", ["subtract the penalty", "cap the run's score at 0", "count as cost for a limit"]),
@@ -102,13 +102,13 @@ comp("trajectory_reward", "Trajectory Reward (one score per run)", R,
 comp("agent_eval", "Agent Evaluation (held-out tasks)", E,
      "Runs the trained agent on held-out tasks and reports success rate, average steps, tool-call cost and rule violations, with a judge the agent never trained against.",
      [pin("model", "model", True), pin("tasks", "prompts", True), pout("metrics", "metric")], "eval",
-     [integer("tries", "Tries per task", 4, 1, 64), text("metrics", "Reported", "success rate, steps per run, tool calls, rule violations"),
+     [integer("tries", "Tries per task", 2, 1, 64), text("metrics", "Reported", "success rate, steps per run, tool calls, rule violations"),
       text("judge", "Final judge", "us.anthropic.claude-sonnet-5-5")],
      ["grpo_trainer"], glyph="trophy")
 
 # The pieces inside the boxes (only shown inside, never in the palette).
 INNER = [
-    ("g_world", "World data", "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare."),
+    ("g_world", "World data", "The world the agent investigates, built from one incident's spec: the services, their metrics, logs, deploys and configs. The gym records every call so the grader can check the investigation."),
     ("g_tools", "Tool server (MCP)", "Serves the gym's tools over MCP. The agent asks which tools exist, then calls them by name with arguments."),
     ("g_tasks", "Task folders", "One folder per task: the instruction text and the grader script for it."),
     ("g_grader", "Grader (verifier)", "A script that reads the saved world state and the trajectory after the try, and writes the score. Nobody grades during the try."),
@@ -118,7 +118,7 @@ INNER = [
     ("h_mask", "Loss mask", "Marks which tokens the model wrote (mask 1, trained) and which came from tools (mask 0, not trained)."),
     ("s_queue", "Trial queue", "One message per try. The scaler starts sandboxes while messages wait, and removes them when the queue is empty."),
     ("s_pod", "Sandbox pod", "A fresh container with the gym and the agent harness for one try, deleted afterwards."),
-    ("s_isolation", "Isolation", "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server."),
+    ("s_isolation", "Isolation", "A Nitro Sandbox gives each try its own small virtual machine with its own kernel, and network rules let it reach only the model server."),
     ("r_trial", "Trial", "One try plus its grading: start the sandbox, run the agent, run the grader, save the folder."),
     ("r_group", "Group of tries", "The tries of the same task, side by side. GRPO compares each try with the others in its group."),
     ("r_store", "Trial store", "Where finished trials go (S3): the trajectory, the before and after state, and the score."),
@@ -147,7 +147,7 @@ rc.TRAINER_BOXES.update({
     "sandbox_pool": {"title": "For every try:", "children": [_slot("queue", "s_queue", "noweights", _why["s_queue"]), _slot("pod", "s_pod", "noweights", _why["s_pod"]),
                                   _slot("isolation", "s_isolation", "noweights", _why["s_isolation"])],
                      "relations": [{"from": "queue", "to": "pod", "kind": "flow", "label": "one pod per waiting try"},
-                                   {"from": "isolation", "to": "pod", "kind": "flow", "label": "own kernel layer, no internet"}], "port_slots": {}},
+                                   {"from": "isolation", "to": "pod", "kind": "flow", "label": "own microVM, no internet"}], "port_slots": {}},
     "harbor_runner": {"title": "The runner keeps:", "children": [_slot("trial", "r_trial", "noweights", _why["r_trial"]), _slot("group", "r_group", "noweights", _why["r_group"]),
                                    _slot("store", "r_store", "noweights", _why["r_store"])],
                       "relations": [{"from": "trial", "to": "group", "kind": "flow", "label": "8 tries of the same task"},
@@ -168,7 +168,7 @@ _parts = {
     "gam": {"tex": r"\gamma", "color": _C["coef"], "name": "Gamma: the discount", "say": "gamma: \"GAM-uh\"",
             "what": "γ (gamma) is a number between 0 and 1. A step t turns later counts γ^t as much. With γ = 0.95, the 10th turn counts about 0.6 as much as the first."},
     "Phi": {"tex": r"\Phi", "color": _C["value"], "name": "Phi: the progress measure", "say": "phi: \"fye\"",
-            "what": "Φ (phi) gives each state of the world a progress number, for example 0 at the start, 0.5 once the weight is known, 1 when shipped."},
+            "what": "Φ (phi) gives each state of the investigation a progress number, for example 0 at the start, 0.5 once the faulty service has been looked at, 1 once it is named."},
     "st": {"tex": "s_t", "color": _C["data"], "name": "The state after turn t", "what": "What the world looks like after the agent's t-th action."},
     "rt": {"tex": "r_t", "color": _C["reward"], "name": "The reward at turn t", "what": "The points given for the t-th step: step score, shaping term or rule penalty."},
     "Rrun": {"tex": "R", "color": _C["reward"], "name": "The run's score", "what": "One number for the whole try. This is what GRPO compares within a group."},
@@ -179,10 +179,10 @@ _parts = {
 }
 L = rlz.L
 L["task_set"] = {"plain": "The jobs for the agent. Each is a short instruction plus a grader. Keep some tasks aside that training never sees, so the evaluation measures real skill, not memory.",
-                 "example": "160 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 40 held-out tasks with orders the agent never saw.",
+                 "example": "64 training incidents like \"Alert: api-gateway error rate above 5%\" and 40 held-out incidents, some with faults in services where training never showed them.",
                  "role": "Feeds the trainer's prompts input, and the held-out part feeds Agent Evaluation."}
 L["gym_environment"] = {"plain": "A gym is a folder: the world's data, the tools that read and change it, the tasks and a grader. The agent changes the world only through the tools, and the grader scores the world at the end.",
-                        "example": "Order O-2 weighs 8 kg. Shipping it with ups (max 10 kg, $10) scores 1.0, with fedex (max 30 kg, $20) 0.4 because it works but costs more, and with usps (max 5 kg) 0 because the booking is refused and the try ends.",
+                        "example": "The alert is on api-gateway, but the fault is a full disk on orders-db. Naming orders-db with disk_full scores 1.0, naming orders-db with slow_query 0.4, and naming api-gateway, which only suffers from the fault, 0.",
                         "role": "Its tools go to the Agent Harness; its grader's score is the outcome reward for the Trajectory Reward."}
 L["agent_harness"] = {"tex": [r"\mathcal{L} = -\frac{1}{\sum_i [[mask]]}\sum_i [[mask]]\,A\,\log [[pi]](\text{token}_i)"],
                       "plain": "The loop that turns a model into an agent. Only the tokens the model wrote are trained on: {{mask:the loss mask}} is 1 for them and 0 for tool results, which the model did not choose.",
@@ -190,26 +190,26 @@ L["agent_harness"] = {"tex": [r"\mathcal{L} = -\frac{1}{\sum_i [[mask]]}\sum_i [
                       "role": "Takes the gym's tools; the Runner runs it inside each sandbox.", "parts": {"mask": _parts["mask"]}}
 L["sandbox_pool"] = {"plain": "Each try needs its own clean copy of the world, or one try's changes would leak into the next. A queue holds the tries waiting to run, and KEDA starts sandbox pods while the queue has messages.",
                      "example": "A step with 8 tasks and 8 tries each puts 64 messages in the queue. With at most 64 sandboxes, all 64 run at once and the queue is empty after about one try's time.",
-                     "role": "Gives the Runner somewhere safe to run tries. On EKS: SQS queue, KEDA ScaledJob, gVisor runtime, network rules."}
+                     "role": "Gives the Runner somewhere safe to run tries. On EKS: SQS queue, KEDA ScaledJob, a Nitro Sandbox per pod, network rules."}
 L["harbor_runner"] = {"plain": "The runner does the same thing for every try: start a sandbox, let the agent work, run the grader, save the trial. Because every gym has the same shape, one runner can run any gym and scores can be compared.",
-                      "example": "8 tries per task is the GRPO group. If 3 of 8 tries ship with ups (1.0), 4 with fedex (0.4) and 1 fails (0), the group average is (3 + 1.6 + 0) / 8 = 0.575.",
+                      "example": "8 tries per task is the GRPO group. If 3 of 8 tries name the right service and cause (1.0), 2 the right service only (0.4) and 3 a wrong service (0), the group average is (3 + 0.8 + 0) / 8 = 0.475.",
                       "role": "Its scored trajectories go to the trainer's add-ons port, in place of single answers."}
 L["step_reward"] = {"plain": "A score for each step, not only the end. It tells the trainer which actions in a run were good, which matters when runs are long and success is rare.",
-                    "example": "A run that calls ship without looking up the weight first, and gets lucky, still loses the step points for skipping the lookup.",
+                    "example": "A run that names checkout without ever opening checkout's logs or metrics loses a step point, even when the guess happens to be right.",
                     "role": "One of the inputs of the Trajectory Reward. Lightman et al. 2023 (arXiv 2305.20050) showed step-level checks beat outcome-only checks for maths."}
 L["reward_shaping"] = {"tex": [r"F([[st]], s_{t+1}) = [[gam]]\,[[Phi]](s_{t+1}) - [[Phi]]([[st]])"],
                        "plain": "Shaping adds small points along the way. Written as {{gam:γ}} times the next state's {{Phi:progress}} minus this state's progress, the extra points add up to a fixed amount over any run, so they speed learning without changing which behaviour is best (Ng, Harada and Russell, 1999).",
-                       "example": "With Φ = 0, then 0.5 after get_order, then 1 after ship, and γ = 1: the two steps earn 0.5 and 0.5. A run that loops on get_order earns 0 for the repeats, and the per-call cost of -0.02 makes each repeat cost a little.",
+                       "example": "With Φ = 0, then 0.5 after the agent first looks at the faulty service, then 1 after it names it, and γ = 1: the two steps earn 0.5 and 0.5. A run that keeps searching the same logs earns 0 for the repeats, and the per-call cost of -0.02 makes each repeat cost a little.",
                        "role": "One of the inputs of the Trajectory Reward.", "parts": {k: _parts[k] for k in ("gam", "Phi", "st")}}
 L["agent_constitution"] = {"plain": "Constitutional AI with rules for actions instead of for text. A judge model reads each action, or the whole run, against the written rules. A broken rule can cost points, zero the run, or count toward a hard limit.",
-                           "example": "Rule 1 says never ship before reading the weight. A run that ships blind breaks it once: with a penalty of 0.5, a score of 1.0 becomes 0.5, even though the right carrier was picked by luck.",
+                           "example": "Rule 2 says do not blame a service only because it was deployed recently. A run that names the latest deploy without looking at it breaks it once: with a penalty of 0.5, its score drops by 0.5.",
                            "role": "One of the inputs of the Trajectory Reward, or the cost of a Constraint. Bai et al. 2022 (arXiv 2212.08073) introduced Constitutional AI."}
 L["trajectory_reward"] = {"tex": [r"[[Gk]] = [[sum]]_{t=1}^{[[T]]} [[gam]]^{\,t-1}\,[[rt]]", r"[[Rrun]] = [[sum]]_{k} [[wk]]\,[[Gk]]"],
                           "plain": "For each objective, {{Gk:the per-turn scores are aggregated over the run}}, here as a discounted sum with {{gam:γ}}. Then {{Rrun:the run's score}} is the {{sum:sum}} of the objectives, each times {{wk:its weight}}. GRPO then compares that one score with the other tries of the same task.",
                           "example": "Outcome 1.0 (weight 1), step scores 0.5 and 0.5 discounted with γ = 0.95 to 0.975 (weight 0.3, so 0.29), shaping 1.0 minus 2 calls × 0.02 = 0.96 (weight 1), no broken rule: R = 1.0 + 0.29 + 0.96 = 2.25.",
                           "role": "Plugs into the trainer's reward input. Optional hard limits come from the Constraint part.", "parts": {k: _parts[k] for k in ("Gk", "gam", "Rrun", "wk", "T", "rt")}}
 L["agent_eval"] = {"plain": "Runs the trained agent on tasks it never trained on, several tries each, and reports how often it succeeds, how many steps and tool calls it needs, and how often it breaks a rule.",
-                   "example": "40 held-out tasks × 4 tries = 160 runs. 136 succeed: success rate 85%, with 2.1 tool calls per run on average.",
+                   "example": "40 held-out incidents × 2 tries = 80 runs. 36 name the right service and cause: success rate 45%, with 9 tool calls per run on average.",
                    "role": "The number you report. Use a judge the agent never trained against."}
 for (cid, name, why) in INNER:
     L[cid] = {"plain": why, "role": "Inside a box: open the box on the canvas to see it."}
@@ -217,27 +217,27 @@ for (cid, name, why) in INNER:
 # ---------------------------------------------------------------------------- ready-made pipeline
 step = rs.step
 rs.SCENARIOS.append({
-    "id": "agentic_shipping",
-    "title": "Agentic RL: train a shipping agent in a gym with Harbor",
+    "id": "agentic_incident_rca",
+    "title": "Agentic RL: train an on-call agent to find the cause of an incident",
     "family": "grpo", "policy": "online", "signal": "gym grader + step scores + rules", "cost": 3,
     "no_extras": True,
-    "keywords": ["agentic", "agentic rl", "agent", "gym", "harbor", "mcp", "tools", "multi-turn", "multi turn", "sandbox", "trajectory", "reward shaping", "constitution", "cai for agents"],
-    "when": "Your agent must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse project: look up the order, then ship with the cheapest carrier that can carry it.",
-    "watch": "Success rate on held-out tasks, tool calls per run, rule violations, and whether all tries in a group get the same score (then there is nothing to learn).",
-    "ablate": "Outcome only vs outcome + step scores; with and without shaping; rule penalty 0.5 vs capping the score; tries per task 4 vs 8.",
+    "keywords": ["agentic", "agentic rl", "agent", "gym", "harbor", "mcp", "tools", "multi-turn", "multi turn", "sandbox", "trajectory", "reward shaping", "constitution", "cai for agents", "incident", "root cause", "on-call", "logs", "metrics", "sre"],
+    "when": "Your agent must investigate in several steps with tools, a grader can check the final answer, but nobody can write down the right steps in advance. Here the agent is on call for an online shop of 13 services: an alert fires, and it must find the service at fault and the cause from metrics, logs, deploys and configs, while faults cascade to other services and harmless changes look suspicious.",
+    "watch": "Success rate on held-out incidents (right service and cause), how often the agent names a service that only suffered from the fault, how often it looks at the faulty service before answering, tool calls per run, and whether all tries in a group get the same score (then there is nothing to learn).",
+    "ablate": "Outcome only vs outcome + step scores; with and without shaping; rule penalty 0.5 vs capping the score; tries per task 4 vs 8; the trained 7B model vs the untrained one and a large hosted model on the same held-out incidents.",
     "steps": [
-        step("base", "base_model", {"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "size_b": 1.5}, "Add the starting model.", "The model inside the agent. RL changes only its weights."),
-        step("tasks", "task_set", instruction="Add the tasks.", why="160 shipping tasks to train on and 40 held out for the evaluation."),
-        step("gym", "gym_environment", instruction="Add the gym.", why="The warehouse: orders, the tools get_order and ship, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."),
-        step("agent", "agent_harness", ["gym"], instruction="Add the agent harness and connect the gym.", why="The loop that lets the model call the gym's tools for up to 8 turns. Only the model's own tokens are trained on."),
+        step("base", "base_model", {"model_id": "Qwen/Qwen2.5-7B-Instruct", "size_b": 7.6}, "Add the starting model.", "The model inside the agent: Qwen2.5-7B. RL changes only its LoRA weights."),
+        step("tasks", "task_set", instruction="Add the tasks.", why="64 incidents to train on and 40 held out, some with faults in services training never showed them in."),
+        step("gym", "gym_environment", instruction="Add the gym.", why="The shop's 13 services with metrics, logs, deploys and configs, six read-only tools plus submit_diagnosis, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."),
+        step("agent", "agent_harness", ["gym"], instruction="Add the agent harness and connect the gym.", why="The loop that lets the model call the gym's tools for up to 10 turns. Only the model's own tokens are trained on."),
         step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="One fresh, isolated container per try, started from a queue."),
         step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner (Harbor).", why="Runs 8 tries of each task, grades them and saves each trajectory with its score."),
-        step("steps", "step_reward", instruction="Add a step scorer.", why="Credit for looking up the weight before shipping, even in a run that ends badly."),
+        step("steps", "step_reward", instruction="Add a step scorer.", why="Credit for looking at the faulty service's own evidence, and a penalty for naming a service it never looked at."),
         step("shaping", "reward_shaping", instruction="Add reward shaping.", why="A small cost per tool call and a progress bonus written as a potential difference."),
         step("rules", "agent_constitution", instruction="Add a constitution for the agent.", why="Written rules a Haiku judge checks on every action and on the whole run."),
         step("traj", "trajectory_reward", ["gym", "steps", "shaping", "rules"], instruction="Combine everything into one score per run.", why="Discounted sum over the turns, then a weighted sum of the objectives."),
-        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 3e-5, "epochs": 1, "temperature": 1.0, "max_completion_length": 1024},
-             "Add the GRPO Trainer.", "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 3e-5."),
+        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5, "epochs": 1, "temperature": 1.0, "max_completion_length": 512},
+             "Add the GRPO Trainer.", "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 2e-5."),
         step("verl", "fw_verl", instruction="Run it with veRL.", why="veRL's Agent Loop runs multi-turn rollouts with tool calls and the loss mask."),
         step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one L40S GPU for the trainer.", "The vLLM server the agents call gets a second GPU of the same kind on its own node."),
         step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on the held-out tasks.", why="Success rate, steps and rule breaks on tasks the agent never trained on."),

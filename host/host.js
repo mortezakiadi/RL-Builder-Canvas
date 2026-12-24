@@ -681,7 +681,7 @@
     // a short cluster name from the design name's first meaningful words, such as "rl-post-training-grpo"
     const words = slugName(name).split("-").filter(w => w && !["with", "the", "a", "an", "of", "and", "for", "to", "in", "on", "rl"].includes(w));
     let cluster = "rl"; for (const w of words) { if ((cluster + "-" + w).length > 28) break; cluster += "-" + w; }
-    return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.35", auto_teardown: true, max_hours: 8 };
+    return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.36", auto_teardown: true, max_hours: 8 };
   }
   async function openDeploy(firstTab) {
     graph.name = $("design-name").value;
@@ -757,7 +757,7 @@
         };
       } else if (section === "project") {
         const read = () => ({ cluster: $("pj-cluster").value.trim(), bucket: $("pj-bucket").value.trim(), project_dir: $("pj-dir").value.trim(),
-          trial_steps: Number($("pj-steps").value) || 3, trial_rows: Number($("pj-rows").value) || 16, k8s_version: $("pj-k8s").value.trim() || "1.35",
+          trial_steps: Number($("pj-steps").value) || 3, trial_rows: Number($("pj-rows").value) || 16, k8s_version: $("pj-k8s").value.trim() || "1.36",
           auto_teardown: $("pj-auto").checked, max_hours: $("pj-hours").value === "" ? 8 : Number($("pj-hours").value) });
         $("pj-save").onclick = () => { saveProjectSettings(name, read()); banner("Project settings saved with this design.", 2500); render(); };
         $("pj-check").onclick = async () => { saveProjectSettings(name, read()); try { projectCheck = await api("/api/project/check", { method: "POST", body: JSON.stringify({ folder: read().project_dir }) }); } catch (e) { projectCheck = { exists: false, folder: e.message }; } render(); };
@@ -858,7 +858,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=71";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=72";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1120,9 +1120,9 @@
       const best = scenarios.map(sc => [sc, fit(sc)]).sort((a, b) => b[1] - a[1])[0];
       if (best && best[1] >= 0.8) scenario = best[0]; } catch (e) {}
     const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
-    const [achAll, dataExamples, examples] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json")]);
+    const [achAll, dataExamples, examples, whyAll] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json"), getJson("why_rl.json")]);
     let agenticCfg = null; try { const mm = RLInfra.build(graph, cat, settingsFor(name)); agenticCfg = mm.files["agentic/agentic.json"] ? JSON.parse(mm.files["agentic/agentic.json"]) : null; } catch (e) {}
-    const extra = { agenticCfg, scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
+    const extra = { agenticCfg, scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();

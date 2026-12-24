@@ -3563,8 +3563,8 @@
   ]
  },
  {
-  "id": "agentic_shipping",
-  "title": "Agentic RL: train a shipping agent in a gym with Harbor",
+  "id": "agentic_incident_rca",
+  "title": "Agentic RL: train an on-call agent to find the cause of an incident",
   "keywords": [
    "agentic",
    "agentic rl",
@@ -3579,9 +3579,15 @@
    "trajectory",
    "reward shaping",
    "constitution",
-   "cai for agents"
+   "cai for agents",
+   "incident",
+   "root cause",
+   "on-call",
+   "logs",
+   "metrics",
+   "sre"
   ],
-  "summary": "Your agent must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse project: look up the order, then ship with the cheapest carrier that can carry it.",
+  "summary": "Your agent must investigate in several steps with tools, a grader can check the final answer, but nobody can write down the right steps in advance. Here the agent is on call for an online shop of 13 services: an alert fires, and it must find the service at fault and the cause from metrics, logs, deploys and configs, while faults cascade to other services and harmless changes look suspicious.",
   "scenario": true,
   "steps": [
    {
@@ -3590,11 +3596,11 @@
     "type_id": "base_model",
     "connect_from": [],
     "params": {
-     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
-     "size_b": 1.5
+     "model_id": "Qwen/Qwen2.5-7B-Instruct",
+     "size_b": 7.6
     },
     "instruction": "Add the starting model.",
-    "explanation": "The model inside the agent. RL changes only its weights."
+    "explanation": "The model inside the agent: Qwen2.5-7B. RL changes only its LoRA weights."
    },
    {
     "ref": "tasks",
@@ -3603,7 +3609,7 @@
     "connect_from": [],
     "params": {},
     "instruction": "Add the tasks.",
-    "explanation": "160 shipping tasks to train on and 40 held out for the evaluation."
+    "explanation": "64 incidents to train on and 40 held out, some with faults in services training never showed them in."
    },
    {
     "ref": "gym",
@@ -3612,7 +3618,7 @@
     "connect_from": [],
     "params": {},
     "instruction": "Add the gym.",
-    "explanation": "The warehouse: orders, the tools get_order and ship, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."
+    "explanation": "The shop's 13 services with metrics, logs, deploys and configs, six read-only tools plus submit_diagnosis, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."
    },
    {
     "ref": "agent",
@@ -3627,7 +3633,7 @@
     ],
     "params": {},
     "instruction": "Add the agent harness and connect the gym.",
-    "explanation": "The loop that lets the model call the gym's tools for up to 8 turns. Only the model's own tokens are trained on."
+    "explanation": "The loop that lets the model call the gym's tools for up to 10 turns. Only the model's own tokens are trained on."
    },
    {
     "ref": "sandbox",
@@ -3665,7 +3671,7 @@
     "connect_from": [],
     "params": {},
     "instruction": "Add a step scorer.",
-    "explanation": "Credit for looking up the weight before shipping, even in a run that ends badly."
+    "explanation": "Credit for looking at the faulty service's own evidence, and a penalty for naming a service it never looked at."
    },
    {
     "ref": "shaping",
@@ -3739,13 +3745,13 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 3e-05,
+     "learning_rate": 2e-05,
      "epochs": 1,
      "temperature": 1.0,
-     "max_completion_length": 1024
+     "max_completion_length": 512
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 3e-5."
+    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 2e-5."
    },
    {
     "ref": "verl",

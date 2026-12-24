@@ -713,7 +713,7 @@
     "allowed": [
      "g_world"
     ],
-    "why": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+    "why": "The world the agent investigates, built from one incident's spec: the services, their metrics, logs, deploys and configs. The gym records every call so the grader can check the investigation.",
     "show": [],
     "dx": 0,
     "dy": 0
@@ -893,7 +893,7 @@
     "allowed": [
      "s_isolation"
     ],
-    "why": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+    "why": "A Nitro Sandbox gives each try its own small virtual machine with its own kernel, and network rules let it reach only the model server.",
     "show": [],
     "dx": 0,
     "dy": 80
@@ -911,7 +911,7 @@
     "from": "isolation",
     "to": "pod",
     "kind": "flow",
-    "label": "own kernel layer, no internet"
+    "label": "own microVM, no internet"
    }
   ],
   "port_slots": {},

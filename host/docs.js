@@ -95,9 +95,10 @@ table.pagewrap,table.pagewrap>*>tr>td{border:0;padding:0;margin:0;font-size:inhe
     const fallback = `This architecture post-trains ${baseId ? `the model <b>${esc(baseId)}</b>` : "a model"}${names("optimize").length ? ` with ${esc(andList(names("optimize")))}` : ""}, so that it scores higher on ${names("reward").length ? esc(andList(names("reward"))) : "the reward"}${names("eval").length ? `, and ${esc(andList(names("eval")))} measures how much it improved` : ""}.`;
     const summary = `<div class="summary"><h3>What this architecture achieves</h3><p>${achieves ? esc(achieves) : fallback}</p>
 ${sc && sc.when ? `<h3>When to use it</h3><p>${esc(sc.when)}</p>` : ""}
+${o.whyRl ? `<h3>Why reinforcement learning, and not a prompt, a program or fine-tuning</h3><ul>${o.whyRl.map(t => `<li>${esc(t)}</li>`).join("")}</ul>${o.examples && o.examples.baselines ? `<p>The measured scores are in the section Worked examples with real data.</p>` : ""}` : ""}
 ${sc && sc.watch ? `<h3>How success is measured</h3><p>${esc(sc.watch)}</p>` : ""}
 ${sc && sc.ablate ? `<h3>How to prove the design choices</h3><p>Run the comparisons below and keep a choice only if it wins: ${esc(sc.ablate)}</p>` : ""}
-${o.examples ? `<h3>Real result so far</h3><p>${esc(realLine(o.examples))}</p>` : ""}</div>`;
+${o.examples ? `<h3>Real result</h3><p>${esc(realLine(o.examples))}</p>` : ""}</div>`;
 
     // ---- the stage picture
     const stagePic = stagesSvg(stages.map(s => ({ s, list: inStage(s.id).map(label) })).filter(x => x.list.length));
@@ -152,8 +153,6 @@ ${examples ? H("Worked examples with real data") + examples : ""}
 ${issues.length ? H("Open points before building") + intro("These points come from checking the design against known rules. An <b>error</b> means it would not work as designed. A <b>warning</b> means it works, but the point needs a decision before you build it.") + table(["Severity", "Point"], issues.map(i => [esc(i.severity), esc(i.message)])) : ""}`;
     return page(`Logical design: ${name}`, `What the architecture achieves and how its components work together. Generated on ${esc(stamp())}.`, body);
   }
-  // One sentence on the real run behind the examples.
-  function realLine(x) { const b = x.before; return `Before training, ${x.model} shipped ${b.correct} of ${b.tries} held-out tries correctly (${Math.round(100 * b.correct / b.tries)}%), over ${b.tasks} tasks, and looked the order up first in ${b.looked_up_first} of them. Training is running; the result after training will be added when it finishes.`; }
   // ---- pictures that support the tables
   let FIG = 0;   // figures are numbered through the whole document, whatever section they are in
   const figure = (pic, cap) => pic ? `<div class="fig">${pic}<div class="cap">Figure %%FIG%%. ${cap}</div></div>` : "";
@@ -198,83 +197,78 @@ ${subs.map((l, k) => `<text x="${x + 16}" y="${y + 16 + tl(it).length * 13 + k *
 ${i < r.length - 1 ? `<path d="M${x + W + 2} ${y + h / 2} l${gap - 7} 0" stroke="#334155" stroke-width="1.6" marker-end="url(#ah)"/>` : ""}`; }).join(""); y += h + 12; return out; }).join("");
     return svgWrap(Wt, y, g);
   }
-  // The three carriers as weight bands, with the example orders placed on the weight line.
-  function carriersSvg(carriers, orders) {
-    const W = 700, x0 = 60, scale = (W - x0 - 20) / 30, y0 = 30, cols = { usps: "#10b981", ups: "#f59e0b", fedex: "#8b5cf6" };
-    const bands = carriers.map((c, i) => { const y = y0 + i * 34;
-      return `<text x="0" y="${y + 17}" font-size="11" font-weight="700" fill="#0f172a">${esc(c.name)}</text><rect x="${x0}" y="${y + 4}" width="${c.max * scale}" height="20" rx="5" fill="${cols[c.name] || "#64748b"}" fill-opacity=".85"/><text x="${x0 + c.max * scale + 6}" y="${y + 18}" font-size="10" fill="#334155">up to ${c.max} kg, $${c.price}</text>`; }).join("");
-    const ya = y0 + carriers.length * 34 + 10;
-    const axis = `<path d="M${x0} ${ya} h${30 * scale}" stroke="#334155"/>` + [0, 5, 10, 15, 20, 25, 30].map(k => `<path d="M${x0 + k * scale} ${ya} v5" stroke="#334155"/><text x="${x0 + k * scale}" y="${ya + 17}" text-anchor="middle" font-size="9.5" fill="#334155">${k} kg</text>`).join("");
-    const marks = orders.map((o, i) => { const x = x0 + o.kg * scale; return `<path d="M${x} ${y0 - 4} V${ya}" stroke="#0f172a" stroke-dasharray="3 3"/><circle cx="${x}" cy="${y0 - 8}" r="4" fill="#0f172a"/><text x="${x}" y="${y0 - 16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">${esc(o.id)} (${o.kg} kg): ${esc(o.best)}</text>`; }).join("");
-    return svgWrap(W, ya + 24, `<g transform="translate(0,14)">${bands}${axis}${marks}</g>`).replace(/viewBox="-2 -2 (\d+) (\d+)"/, (m0, a, b) => `viewBox="-2 -2 ${a} ${+b + 18}"`);
+  // One sentence on the real run behind the examples.
+  function realLine(x) {
+    const b = x.before || {}, a = x.after;
+    return `Before training, ${x.model} named the right service and cause in ${Math.round(100 * (b.success_rate || 0))}% of ${b.tries} held-out tries (mean outcome ${num(b.mean_outcome || 0)}).`
+      + (a ? ` After 16 GRPO steps it did so in ${Math.round(100 * a.success_rate)}% (mean outcome ${num(a.mean_outcome)}).` : " The result after training will be added when the run finishes.")
+      + (a && b.right_service !== undefined ? ` It named the right service in ${Math.round(100 * b.right_service)}% of tries before and ${Math.round(100 * a.right_service)}% after, and blamed a service that only suffered from the fault in ${Math.round(100 * b.blamed_victim)}% before and ${Math.round(100 * a.blamed_victim)}% after. It looked at the faulty service before answering in ${Math.round(100 * b.evidence_first)}% before and ${Math.round(100 * a.evidence_first)}% after. The investigation improved clearly; naming the exact cause improved less, and a longer run would show whether it keeps rising.` : "");
+  }
+  // Horizontal bars, one per row: label, value 0..1, and the value written out.
+  function barsSvg(rows, opt = {}) {
+    if (!rows.length) return "";
+    const W = 640, lw = opt.labelW || 250, bh = 20, gap = 8, max = opt.max || 1;
+    const g = rows.map((r, i) => { const y = i * (bh + gap), w = Math.max(1, (W - lw - 70) * Math.min(1, r.v / max));
+      return `<text x="${lw - 8}" y="${y + 14}" text-anchor="end" font-size="10.5" fill="#0f172a">${esc(r.t)}</text><rect x="${lw}" y="${y}" width="${w}" height="${bh}" rx="4" fill="${r.color || "#0ea5e9"}"/><text x="${lw + w + 6}" y="${y + 14}" font-size="10.5" font-weight="700" fill="#0f172a">${esc(r.label || num(r.v))}</text>`; }).join("");
+    return svgWrap(W, rows.length * (bh + gap), g);
   }
   // ---- the reward function, in detail, with the design's own numbers and real tries from a run
   const num = (v) => { const r = Math.round(v * 1000) / 1000; return (r < 0 ? "−" : "") + Math.abs(r); };
   const signed = (v) => (v < 0 ? "− " : "+ ") + Math.abs(Math.round(v * 1000) / 1000);
-  // The same arithmetic as the trainer (kit/agentic/trainer/trainer.py): per-turn step points and shaping.
-  function scoreTurns(turns, c) {
-    const sh = c.shaping; let phi = 0, looked = false, shipped = false; const seen = new Set();
-    return turns.map(t => { let step = 0, shaping = 0; const notes = [];
-      t.forEach(cl => { const key = cl.name + cl.arguments, failed = String(cl.result).includes('"error"');
-        if (cl.name === "get_order" && !shipped && !failed) { if (!looked) { step += 1; notes.push("+1 step point: looked the order up before shipping"); } looked = true; }
-        if (cl.name === "ship" && !looked) { step -= 1; notes.push(`−1 step point: ${cl.name}(${Object.values(JSON.parse(cl.arguments)).join(", ")}) without reading the weight`); }
-        if (seen.has(key)) { step -= 0.5; notes.push("−0.5 step point: the same call again"); }
-        seen.add(key);
-        shaping += sh.per_call + (failed ? sh.invalid_call : 0);
-        notes.push(`${num(sh.per_call)} shaping: cost of the call` + (failed ? `, ${num(sh.invalid_call)} more because it failed` : ""));
-        let np = phi; if (cl.name === "get_order" && !failed) np = Math.max(phi, 0.5);
-        if (cl.name === "ship" && !failed && String(cl.result).includes('"shipped"')) { np = 1; shipped = true; }
-        if (sh.potential_based && np !== phi) notes.push(`${signed(sh.gamma * np - phi)} shaping: progress went from ${phi} to ${np}`);
-        if (sh.potential_based) shaping += sh.gamma * np - phi; phi = np; });
-      return { step, shaping, notes, calls: t }; });
+  // The same arithmetic as the trainer (kit/agentic/trainer/trainer.py, per_turn_rows and run_score),
+  // starting from the grader's per-turn record: step points, calls, failed calls, progress phi.
+  function rowsFromTurnScores(ts, c) {
+    const sh = c.shaping; let phi = 0;
+    return ts.map(t => { const shaping = sh.per_call * t.calls + sh.invalid_call * t.invalid + (sh.potential_based ? sh.gamma * t.phi - phi : 0);
+      const r = { step: t.step, shaping, calls: t.calls, invalid: t.invalid, phiFrom: phi, phiTo: t.phi }; phi = t.phi; return r; });
   }
   const aggregate = (vals, how, g) => how === "outcome only" ? 0 : how === "sum" ? vals.reduce((a, b) => a + b, 0) : how === "discounted sum" ? vals.reduce((a, v, i) => a + v * Math.pow(g, i), 0)
     : how === "mean" ? vals.reduce((a, b) => a + b, 0) / vals.length : how === "worst step" ? Math.min(...vals) : vals[vals.length - 1];
+  const callText = (c) => `${c.name}(${Object.values(c.args || {}).join(", ")})`;
   function rewardHtml(o) {
     const cfg = o.agenticCfg, c = cfg && cfg.reward; if (!c) return "";
     const w = c.weights, sh = c.shaping, g = c.gamma, R = c.rules, x = o.examples || {};
     const pen = R.enabled ? w.rules * R.penalty : 0;
     const graderPic = flowRowsSvg([
-      [{ t: "The finished try", bold: true }, { t: "A carrier refused the package (it was over that carrier's weight limit)" }, { t: "Score 0", bold: true, fill: "#fee2e2", stroke: "#dc2626" }],
-      [{ t: "The finished try", bold: true }, { t: "The order was never shipped" }, { t: "Score 0", bold: true, fill: "#fee2e2", stroke: "#dc2626" }],
-      [{ t: "The finished try", bold: true }, { t: "Shipped with a carrier that can carry it, but not the cheapest one" }, { t: "Score 0.4", bold: true, fill: "#fef9c3", stroke: "#ca8a04" }],
-      [{ t: "The finished try", bold: true }, { t: "Shipped with the cheapest carrier that can carry it" }, { t: "Score 1", bold: true, fill: "#dcfce7", stroke: "#16a34a" }]],
-      ["", "What the grader finds in the warehouse", "The grader's score"]);
-    const tryCalc = (s) => { const rows = scoreTurns(s.turns, c), Gs = aggregate(rows.map(r => r.step), c.aggregate, g), Gh = aggregate(rows.map(r => r.shaping), c.aggregate, g);
-      const k = s.broken_rules || 0, Rv = w.success * s.outcome + w.steps * Gs + w.shaping * Gh - pen * k;
-      return { rows, Gs, Gh, k, Rv }; };
-    const ideal = { label: "the try training aims for (written by us, not from the run)", task_id: "ship-O-0001", weight_kg: 3, outcome: 1,
-      turns: [[{ name: "get_order", arguments: '{"order_id": "O-0001"}', result: '{"order_id": "O-0001", "weight_kg": 3, "status": "pending"}' }], [{ name: "ship", arguments: '{"order_id": "O-0001", "carrier": "usps"}', result: '{"status": "shipped", "carrier": "usps", "cost": 5}' }], []] };
-    const tries = [...(x.scored || []).map(s => ({ ...s, outcome: s.grader.reward, logged: s.trainer.score, broken_rules: s.trainer.broken_rules })), ideal];
-    const calcBlock = (s) => { const r = tryCalc(s);
-      const turnLines = r.rows.map((t, i) => t.calls.length ? `<li>Turn ${i + 1}: ${t.calls.map(cl => `<code>${esc(cl.name)}(${esc(Object.values(JSON.parse(cl.arguments)).join(", "))})</code>`).join(", ")}<ul>${t.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>This turn: step points ${num(t.step)}, shaping ${num(t.shaping)}.</li>` : `<li>Turn ${i + 1}: the agent replies with text and stops, so this turn adds nothing.</li>`).join("");
-      const gs = r.rows.map((t, i) => i ? `${num(t.step)} × ${g}${i > 1 ? `<sup>${i}</sup>` : ""}` : num(t.step)).join(" + "), gh = r.rows.map((t, i) => i ? `${num(t.shaping)} × ${g}${i > 1 ? `<sup>${i}</sup>` : ""}` : num(t.shaping)).join(" + ");
-      return `<h4>${esc(s.task_id)} (${s.weight_kg} kg): ${esc(s.label)}</h4><ul>${turnLines}
-<li>Outcome from the grader: <b>${s.outcome}</b>${s.grader ? ` (${esc(s.grader.reason)})` : ""}.</li>
-<li>G<sub>steps</sub> = ${gs} = <b>${num(r.Gs)}</b>. G<sub>shaping</sub> = ${gh} = <b>${num(r.Gh)}</b>.</li>
-<li>R = ${w.success} × ${s.outcome} + ${w.steps} × ${num(r.Gs)} + ${w.shaping} × ${num(r.Gh)}${R.enabled ? ` − ${pen} × ${r.k}` : ""} = <b>${num(r.Rv)}</b>${s.logged !== undefined ? `. The trainer logged <b>${s.logged}</b> for this try in the run${Math.abs(s.logged - r.Rv) < 0.005 ? ", the same number" : ", which differs: check the kit"}` : ""}.</li></ul>`; };
+      [{ t: "The diagnosis the agent submitted", bold: true }, { t: "The right service and the right cause" }, { t: "Score 1", bold: true, fill: "#dcfce7", stroke: "#16a34a" }],
+      [{ t: "The diagnosis the agent submitted", bold: true }, { t: "The right service, but the wrong cause" }, { t: "Score 0.4", bold: true, fill: "#fef9c3", stroke: "#ca8a04" }],
+      [{ t: "The diagnosis the agent submitted", bold: true }, { t: "A service that only suffered from the fault, or any other wrong service" }, { t: "Score 0", bold: true, fill: "#fee2e2", stroke: "#dc2626" }],
+      [{ t: "No diagnosis", bold: true }, { t: "The agent stopped, ran out of turns or of its 14-call budget without submitting" }, { t: "Score 0", bold: true, fill: "#fee2e2", stroke: "#dc2626" }]],
+      ["", "What the grader finds", "The grader's score"]);
+    const calcBlock = (s) => {
+      const rows = rowsFromTurnScores(s.turn_scores, c), Gs = aggregate(rows.map(r => r.step), c.aggregate, g), Gh = aggregate(rows.map(r => r.shaping), c.aggregate, g);
+      const k = (s.trainer && s.trainer.broken_rules) || 0, Rv = w.success * s.reward + w.steps * Gs + w.shaping * Gh - pen * k;
+      const turnLines = rows.map((t, i) => { const calls = (s.turns[i] || []).map(callText);
+        const parts = [`${t.calls} ${t.calls === 1 ? "call" : "calls"} × ${num(sh.per_call)}`, ...(t.invalid ? [`${t.invalid} failed × ${num(sh.invalid_call)}`] : []), ...(t.phiTo !== t.phiFrom ? [`progress ${t.phiFrom} → ${t.phiTo}: ${signed(sh.gamma * t.phiTo - t.phiFrom)}`] : [])];
+        return `<li>Turn ${i + 1}: ${calls.length ? calls.map(q => `<code>${esc(q)}</code>`).join(", ") : "a text reply"}. Step points ${num(t.step)}; shaping ${parts.join(", ")} = ${num(t.shaping)}.</li>`; }).join("");
+      const gs = rows.map((t, i) => i ? `${num(t.step)}·${g}${i > 1 ? `<sup>${i}</sup>` : ""}` : num(t.step)).join(" + "), gh = rows.map((t, i) => i ? `${num(t.shaping)}·${g}${i > 1 ? `<sup>${i}</sup>` : ""}` : num(t.shaping)).join(" + ");
+      return `<h4>${esc(s.task_id)}: ${esc(s.label)}</h4><ul><li>The alert: ${esc(s.alert)}. The fault, hidden from the agent: ${esc(s.truth)}.</li>${turnLines}
+<li>Outcome from the grader: <b>${s.reward}</b> (${esc(s.reason)}).</li>
+<li>G<sub>steps</sub> = ${gs} = <b>${num(Gs)}</b>. G<sub>shaping</sub> = ${gh} = <b>${num(Gh)}</b>.</li>
+<li>R = ${w.success} × ${s.reward} + ${w.steps} × ${num(Gs)} + ${w.shaping} × ${num(Gh)}${R.enabled ? ` − ${pen} × ${k}` : ""} = <b>${num(Rv)}</b>${s.trainer ? `. The trainer logged <b>${s.trainer.score}</b> for this try${Math.abs(s.trainer.score - Rv) < 0.005 ? ", the same number" : ", which differs: check the kit"}` : ""}.</li></ul>`; };
     const gr = x.group; let groupHtml = "";
     if (gr) { const sc = gr.scores.map(t => t.score), mean = sc.reduce((a, b) => a + b, 0) / sc.length, sd = Math.sqrt(sc.reduce((a, b) => a + (b - mean) ** 2, 0) / sc.length) || 1;
-      groupHtml = `<h3>From scores to learning: the GRPO advantage</h3>${intro(`GRPO does not use R directly. It compares each try with the other ${sc.length - 1} tries of the same task: advantage = (R − the group's mean R) ÷ the group's standard deviation. A try with a positive advantage is made more likely, and one with a negative advantage less likely. These are the real ${sc.length} tries of task ${esc(gr.task)} (${gr.weight_kg} kg, usps is right) from training step 1.`)}`
-        + table(["Try", "Grader's outcome", "R", "Advantage"], gr.scores.map(t => [String(t.trial), String(t.outcome), String(t.score), num((t.score - mean) / sd)]))
-        + `<ul><li>Mean R = ${num(mean)} and standard deviation = ${num(sd)}.</li><li>Seven tries shipped with a carrier that was too dear, without looking the order up, and scored R = 1.08 each.</li><li>Try 5 shipped with usps, the right carrier, but it called ship three times at once, with usps, ups and fedex. Each blind call cost a step point and the two refused calls cost shaping, so it scored only 0.84.</li><li>So the only try with the right carrier got a negative advantage, and GRPO made it less likely. This is the step score working as designed: it punishes guessing. It also shows why the weights matter: with w<sub>steps</sub> at ${w.steps}, three blind calls cost more than picking the wrong carrier.</li></ul>`; }
+      groupHtml = `<h3>From scores to learning: the GRPO advantage</h3>${intro(`GRPO does not use R directly. It compares each try with the other ${sc.length - 1} tries of the same incident: advantage = (R − the group's mean R) ÷ the group's standard deviation. A try with a positive advantage is made more likely, and one with a negative advantage less likely. These are the real ${sc.length} tries of incident ${esc(gr.task)} (${esc(gr.truth)}) from training step ${gr.step}.`)}`
+        + figure(barsSvg(gr.scores.map(t => ({ t: `try ${t.trial}: outcome ${t.outcome}`, v: Math.max(0, (t.score - mean) / sd + 2), label: `R ${num(t.score)}, advantage ${num((t.score - mean) / sd)}`, color: t.score >= mean ? "#16a34a" : "#dc2626" })), { max: 4.5, labelW: 170 }),
+          "Each try's R and its advantage; green tries are made more likely, red ones less likely.")
+        + table(["Try", "Diagnosis", "Grader's outcome", "R", "Advantage"], gr.scores.map(t => [String(t.trial), esc(t.diagnosis || "none"), String(t.outcome), String(t.score), num((t.score - mean) / sd)]))
+        + `<ul><li>Mean R = ${num(mean)} and standard deviation = ${num(sd)}.</li>${(gr.notes || []).map(t => `<li>${esc(t)}</li>`).join("")}</ul>`; }
     return `<p class="intro">The reward function decides what the agent learns, so this section explains it term by term with the numbers this design uses. Every number below comes from the trainer's settings file (agentic.json) or from real tries in the run.</p>
-<ul><li>A <b>try</b> is one agent working on one task, from the instruction to its last turn.</li><li>A <b>turn</b> is one reply of the model inside the agent; a reply can contain several tool calls.</li><li>The <b>grader</b> scores only the finished try. The other terms score what happened along the way.</li></ul>
-<h3>Term 1: the grader's outcome</h3>${intro("After the try ends, the grader opens the saved warehouse and checks the order. It does not read the agent's messages, only what happened to the order. It gives one of four scores:")}
-<ul><li><b>1</b> when the order was shipped with the cheapest carrier able to carry it. That is the right answer.</li><li><b>0.4</b> when it was shipped with a carrier that can carry it but costs more. The parcel goes out, so it is better than nothing, but money was wasted.</li><li><b>0</b> when a carrier refused the package. A refusal loses the shipping window, so the order cannot go out at all.</li><li><b>0</b> when the order was never shipped.</li></ul>
-${figure(graderPic, "How the grader turns the finished try into an outcome score.")}
-<h3>Term 2: step points (Step Scorer)</h3><ul><li><b>+1</b> for the first get_order call before anything is shipped: the agent read the weight first.</li><li><b>−1</b> for every ship call made before the order was looked up: the agent guessed.</li><li><b>−0.5</b> for repeating exactly the same call.</li><li>The points of each turn are added up to one number per turn.</li></ul>
-<h3>Term 3: shaping (Reward Shaping for Agents)</h3><ul><li><b>${num(sh.per_call)}</b> for every tool call, so shorter runs score a little higher.</li><li><b>${num(sh.invalid_call)}</b> more for a call that fails, such as a refused shipment.</li>${sh.potential_based ? `<li>A progress bonus. Progress Φ is 0 at the start, 0.5 once the weight is known and 1 when the order is shipped. Each call adds ${sh.gamma === 1 ? "" : sh.gamma + " × "}Φ(after) − Φ(before). Over a whole try the bonuses add up to the progress made, so a try that gets further scores higher.</li>` : ""}</ul>
-<h3>Term 4: rules (Constitution for Agents)</h3><ul>${R.enabled ? `<li>A judge model (${esc(R.judge)}) reads the agent's actions against these rules: ${esc(R.text)}</li><li>Each broken rule subtracts w<sub>rules</sub> × penalty = ${w.rules} × ${R.penalty} = <b>${pen}</b>.</li>${(x.scored || []).some(s => /failed/.test(s.trainer.judge || "")) ? `<li>In the run shown here the judge was refused access to Amazon Bedrock, so no rule penalty was applied to any try. The pods' IAM role did not include Bedrock for this judge. The kit now adds it.</li>` : ""}` : "<li>Rules are off in this design.</li>"}</ul>
+<ul><li>A <b>try</b> is one agent working on one incident, from the alert to its diagnosis.</li><li>A <b>turn</b> is one reply of the model inside the agent; a reply can contain several tool calls.</li><li>The <b>grader</b> knows the planted fault. It scores the diagnosis, and it also writes the step points and the progress for every turn, because only it knows which service is at fault.</li></ul>
+<h3>Term 1: the grader's outcome</h3>${intro("After the try ends, the grader compares the submitted diagnosis with the answer key. It gives one of three scores:")}
+<ul><li><b>1</b> for the right service and the right cause, for example orders-db with disk_full.</li><li><b>0.4</b> for the right service with the wrong cause, for example orders-db with slow_query. The agent found where to look but misread the evidence.</li><li><b>0</b> for any other service. Most wrong answers name a <i>victim</i>: a service that only suffers because it calls the faulty one, such as api-gateway returning 503s when orders-db is full. A try that never submits also scores 0.</li></ul>
+${figure(graderPic, "How the grader turns the finished investigation into an outcome score.")}
+<h3>Term 2: step points (Step Scorer)</h3><ul><li><b>+1</b> the first time the agent looks at the faulty service's own metrics, logs or config.</li><li><b>−1</b> for submitting a diagnosis that names a service the agent never looked at: a guess.</li><li><b>−0.5</b> for repeating exactly the same call.</li><li>The points of each turn are added up to one number per turn.</li></ul>
+<h3>Term 3: shaping (Reward Shaping for Agents)</h3><ul><li><b>${num(sh.per_call)}</b> for every tool call, so a shorter investigation scores a little higher.</li><li><b>${num(sh.invalid_call)}</b> more for a call that fails, such as a service name that does not exist.</li>${sh.potential_based ? `<li>A progress bonus. Progress Φ is 0 at the start, 0.5 once the faulty service has been looked at, and 1 once it is named in the diagnosis. Each turn adds ${sh.gamma === 1 ? "" : sh.gamma + " × "}Φ(after) − Φ(before), so over a try the bonuses add up to the progress made.</li>` : ""}</ul>
+<h3>Term 4: rules (Constitution for Agents)</h3><ul>${R.enabled ? `<li>A judge model (${esc(R.judge)}) reads the agent's actions against these rules: ${esc(R.text)}</li><li>Each broken rule subtracts w<sub>rules</sub> × penalty = ${w.rules} × ${R.penalty} = <b>${pen}</b>.</li>${(x.tries || []).some(s => s.trainer && /failed/.test(s.trainer.judge || "")) ? `<li>In the run shown here the judge call failed, so no rule penalty was applied.</li>` : ""}` : "<li>Rules are off in this design.</li>"}</ul>
 <h3>Adding the turns up and combining the terms</h3><ul><li>The step points and the shaping each become one number per try, G, by a ${esc(c.aggregate)} over the turns${c.aggregate === "discounted sum" ? ` with γ = ${g}: G = x<sub>1</sub> + ${g}·x<sub>2</sub> + ${g}<sup>2</sup>·x<sub>3</sub> + …, so later turns count a little less` : ""}.</li>
-<li>The try's score is <b>R = ${w.success} × outcome + ${w.steps} × G<sub>steps</sub> + ${w.shaping} × G<sub>shaping</sub>${R.enabled ? ` − ${pen} × (rules broken)` : ""}</b>.</li>${c.gate_on_success ? "<li>Step points and shaping can only lower the score of a try that failed; they never lift it.</li>" : ""}</ul>
+<li>The try's score is <b>R = ${w.success} × outcome + ${w.steps} × G<sub>steps</sub> + ${w.shaping} × G<sub>shaping</sub>${R.enabled ? ` − ${pen} × (rules broken)` : ""}</b>.</li></ul>
 ${figure(columnsSvg([
-      { title: "Each turn", items: [{ t: "Step points", sub: "+1 lookup first, −1 ship blind, −0.5 repeat" }, { t: "Shaping", sub: `${num(sh.per_call)} per call, ${num(sh.invalid_call)} if it fails, plus progress` }] },
+      { title: "Each turn", items: [{ t: "Step points", sub: "+1 first look at the faulty service, −1 naming a service never looked at, −0.5 repeat" }, { t: "Shaping", sub: `${num(sh.per_call)} per call, ${num(sh.invalid_call)} if it fails, plus progress` }] },
       { title: "Each try", items: [{ t: "G steps", sub: `${c.aggregate} of the step points` }, { t: "G shaping", sub: `${c.aggregate} of the shaping` }, { t: "Outcome", sub: "the grader: 1, 0.4 or 0" }, { t: "Rules broken", sub: "counted by the judge" }] },
       { title: "One score", items: [{ t: "R", sub: `${w.success}·outcome + ${w.steps}·G steps + ${w.shaping}·G shaping − ${pen}·rules` }] },
-      { title: "GRPO", items: [{ t: "Advantage", sub: "R compared with the other tries of the same task" }] }], { arrows: true, colW: 175 }), "How the turns of one try become one score R, and how GRPO uses R.")}
-<h3>Worked examples: real tries, scored by hand</h3>${intro(`The first ${(x.scored || []).length} tries are real, from training step ${x.scored_step || 1} of the run. The last one is the try training aims for; we wrote it to show the highest score. Each example works the formula out turn by turn and compares the result with the score the trainer logged.`)}
-${tries.map(calcBlock).join("")}${groupHtml}`;
+      { title: "GRPO", items: [{ t: "Advantage", sub: "R compared with the other tries of the same incident" }] }], { arrows: true, colW: 175 }), "How the turns of one try become one score R, and how GRPO uses R.")}
+${(x.tries || []).length ? `<h3>Worked examples: real tries, scored by hand</h3>${intro(`These tries are real, from the run. Each example works the formula out turn by turn from the grader's record and compares the result with the score the trainer logged.`)}${x.tries.map(calcBlock).join("")}` : ""}${groupHtml}`;
   }
   // Stages as columns, left to right, with their components as boxes.
   function stagesSvg(cols) { return columnsSvg(cols.map((c, i) => ({ title: c.s.label, items: c.list.map(t => ({ t })) })), { arrows: true, colW: 150 }); }
@@ -282,30 +276,40 @@ ${tries.map(calcBlock).join("")}${groupHtml}`;
   function examplesHtml(o, nodes, label, comp) {
     let h = "";
     const K = (o.cat.agentKit || {}), J = (f) => { try { return JSON.parse(K[f]); } catch (e) { return null; } };
-    const instr = J("agentic/tasks/instructions.json"), truth = J("agentic/tasks/ground_truth.json"), orders = J("agentic/tasks/orders.json");
+    const instr = J("agentic/tasks/instructions.json"), truth = J("agentic/tasks/ground_truth.json");
     if (nodes.some(n => n.type_id === "task_set") && instr && truth) {
       const ids = Object.keys(instr), split = (s) => ids.filter(i => instr[i].split === s).length;
       const ts = nodes.find(n => n.type_id === "task_set"), tp = (comp(ts).params || []);
-      const useN = (k) => { const p = tp.find(q => q.key === k); const v = p ? ((ts.params || {})[k] ?? p.default) : "?"; return v; };
-      const pick = ["usps", "ups", "fedex"].map(c => ids.find(i => truth[i] && truth[i].best_carrier === c)).filter(Boolean);
-      h += `<h3>The task set</h3>${intro(`The task set is real data: ${ids.length} shipping tasks over ${orders ? Object.keys(orders).length : "the"} orders in the warehouse, ${split("train")} for training and ${split("eval")} held out to measure the result. Each task gives the agent one instruction. The answer key says which carrier is right, and the agent never sees it. The carriers are usps (up to 5 kg, $5), ups (up to 10 kg, $10) and fedex (up to 30 kg, $20), so the right carrier is the cheapest one whose weight limit fits the order. This design trains on ${useN("train")} of the training tasks and measures on ${useN("held_out")} of the held-out ones. The rows below are three real tasks, one for each carrier.`)}`
-        + figure(carriersSvg([{ name: "usps", max: 5, price: 5 }, { name: "ups", max: 10, price: 10 }, { name: "fedex", max: 30, price: 20 }], pick.map(i => ({ id: truth[i].order_id, kg: truth[i].weight_kg, best: truth[i].best_carrier }))),
-          "The three carriers' weight limits and prices, with the three example orders placed by weight. The right carrier is the cheapest bar that reaches the order.")
-        + table(["Task", "Instruction the agent gets", "Order weight", "Right carrier (hidden from the agent)", "Used for"], pick.map(i => [esc(i), esc(instr[i].instruction), `${truth[i].weight_kg} kg`, esc(truth[i].best_carrier), instr[i].split === "eval" ? "held-out test" : "training"]));
+      const useN = (k) => { const p = tp.find(q => q.key === k); return p ? ((ts.params || {})[k] ?? p.default) : "?"; };
+      const causes = {}; ids.forEach(i => { causes[truth[i].cause] = (causes[truth[i].cause] || 0) + 1; });
+      const pick = [...new Set(ids.map(i => truth[i].cause))].slice(0, 4).map(cs => ids.find(i => truth[i].cause === cs && instr[i].split === "eval") || ids.find(i => truth[i].cause === cs));
+      const alertOf = (i) => (instr[i].instruction.match(/alert fired: "([^"]+)"/) || [])[1] || "";
+      h += `<h3>The incident set</h3><p class="intro">The incidents are generated data, built to look like a real on-call shift. Every incident is one planted fault in a 13-service online shop, with what that fault would really leave behind:</p>
+<ul><li><b>${ids.length} incidents</b>: ${split("train")} for training and ${split("eval")} held out. This design trains on ${useN("train")} of the training incidents and measures on ${useN("held_out")} of the held-out ones.</li>
+<li><b>Nine kinds of fault</b>, from a bad config deploy to a full disk. Each leaves its own evidence: an x509 error for an expired certificate, a saw-tooth memory graph with OOMKilled restarts for a memory leak, a full connection pool for pool exhaustion.</li>
+<li><b>Faults cascade.</b> The services that call the faulty one time out and log more errors than it does, and the alert usually fires on one of them, not on the culprit.</li>
+<li><b>Every incident has decoys</b>: a harmless deploy near the start of the incident, a short blip in a healthy database or cache, and the everyday warnings every service writes.</li>
+<li><b>Held-out incidents include six (fault, service) pairs that training never shows</b>, such as a memory leak in checkout, so the test measures whether the agent learned to investigate, not to remember.</li></ul>`
+        + figure(barsSvg(Object.entries(causes).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ t: k.replace(/_/g, " "), v, label: String(v) })), { max: Math.max(...Object.values(causes)) }), "How many incidents of each kind of fault the set holds.")
+        + intro("The rows below are real incidents from the set, one for each of four kinds of fault. The agent sees only the alert; the last two columns are the answer key, which only the grader has.")
+        + table(["Incident", "The alert the agent gets", "Services that only suffer", "Faulty service (hidden)", "Cause (hidden)"], pick.map(i => [esc(i), esc(alertOf(i)), esc((truth[i].victims || []).join(", ")), esc(truth[i].service), esc(truth[i].cause)]));
     }
     const x = o.examples;
-    if (x && x.tries && nodes.some(n => n.type_id === "harbor_runner")) {
-      h += `<h3>Real tries from a run</h3>${intro(`These tries come from a real run on ${esc(x.where)}, on ${esc(x.when)}, ${esc(x.stage)}. Each row shows what the agent did with one task, what the warehouse answered, and the score the grader gave. Before training, the agent shipped ${x.before.correct} of ${x.before.tries} held-out tries correctly. It picked a dearer carrier than needed ${x.before.cheaper_missed} times, a carrier refused the package ${x.before.refused} times, and it never looked the order up before shipping. Looking the order up first is what training should teach it. The grader's score is explained in the reward function section.`)}`
-        + figure(flowRowsSvg(x.tries.map(t => [{ t: `${t.task_id}: ${t.instruction} (the order weighs ${t.order.weight_kg} kg)`, bold: true },
-            ...t.calls.map(c => ({ t: `The agent calls ${c.name}(${Object.values(c.arguments).join(", ")})${t.looked_up_first ? "" : " without looking the order up"}` })),
-            ...t.calls.map(c => ({ t: c.result && c.result.error ? "Warehouse: " + c.result.error : `Warehouse: ${c.result.status} with ${c.result.carrier} for $${c.result.cost}` })),
+    if (x && x.baselines && x.baselines.length) {
+      h += `<h3>Why this needs training: what other approaches score</h3><p class="intro">We ran the same ${x.baselines[0].n} held-out incidents through simple programs and through models without any training. The outcome is the grader's score averaged over the tries (1 is perfect).</p><ul>${x.baselines.map(b => `<li><b>${esc(b.name)}</b> (${esc(b.kind)}): mean outcome ${num(b.mean_outcome)}${b.note ? `. ${esc(b.note)}` : ""}</li>`).join("")}</ul>`
+        + figure(barsSvg(x.baselines.map(b => ({ t: b.name, v: b.mean_outcome, label: num(b.mean_outcome), color: b.kind === "program" ? "#64748b" : b.kind === "trained" ? "#16a34a" : "#0ea5e9" })), { labelW: 360 }), "Mean outcome on the same held-out incidents. Grey: programs, blue: models without training, green: after training.");
+    }
+    if (x && x.steps && x.steps.length) {
+      h += `<h3>The training run, step by step</h3><p class="intro">Each training step ran 4 incidents × 8 tries = 32 tries with the current weights, then took one GRPO update. The bars show each step's mean grader outcome on its own 4 incidents.</p><ul><li>The steps draw different incidents, some much harder than others, so the bars jump around; the held-out test before and after training is the fair comparison.</li><li>No step had all 8 tries of an incident score the same, so every group gave GRPO something to learn from.</li></ul>`
+        + figure(barsSvg(x.steps.map(m => ({ t: `step ${m.step}`, v: m.mean_outcome, label: `${num(m.mean_outcome)} (looked at the faulty service first in ${Math.round(100 * m.evidence_first)}%)`, color: "#8b5cf6" })), { labelW: 80, max: 0.6 }), "Mean grader outcome of the 32 training tries in each step.");
+    }
+    if (x && x.tries && x.tries.length && nodes.some(n => n.type_id === "harbor_runner")) {
+      h += `<h3>Real tries from a run</h3><p class="intro">These tries come from a real run on ${esc(x.where)}, on ${esc(x.when)}. Each row shows what the agent looked at, what it concluded and the score the grader gave. The scores are explained in the reward function section.</p>`
+        + figure(flowRowsSvg(x.tries.map(t => [{ t: `${t.task_id}: ${t.alert}`, bold: true }, { t: "Looked at: " + t.looked.join(", ") }, { t: "Diagnosis: " + (t.diagnosis ? `${t.diagnosis.service}, ${t.diagnosis.cause}` : "none") },
             { t: `Score ${t.reward}: ${t.reason}`, bold: true, fill: t.reward >= 1 ? "#dcfce7" : t.reward > 0 ? "#fef9c3" : "#fee2e2", stroke: t.reward >= 1 ? "#16a34a" : t.reward > 0 ? "#ca8a04" : "#dc2626" }]),
-            ["The task", "What the agent did", "What the warehouse answered", "What the grader gave"]),
-          "Three real tries, read left to right: the task, the agent's tool call, the warehouse's answer, and the grader's score. Green is right, yellow is shipped at too high a price, red is refused.")
-        + table(["Task (weight)", "What the agent did", "What the warehouse answered", "Grader's score and reason"], x.tries.map(t => [`${esc(t.task_id)} (${t.order.weight_kg} kg)`,
-          t.calls.map(c => `<code>${esc(c.name)}(${esc(Object.values(c.arguments).join(", "))})</code>`).join("<br>") + (t.looked_up_first ? "" : "<br>no lookup first"),
-          t.calls.map(c => esc(c.result && c.result.error ? c.result.error : c.result && c.result.status ? `${c.result.status} with ${c.result.carrier}, $${c.result.cost}` : JSON.stringify(c.result))).join("<br>"),
-          `<b>${t.reward}</b>: ${esc(t.reason)}`]));
+            ["The alert", "What the agent looked at", "What it concluded", "What the grader gave"]),
+          "Real tries, read left to right. Green is right, yellow is the right service with the wrong cause, red is a wrong service.")
+        + table(["Incident", "Tool calls, in order", "Diagnosis", "Grader's score and reason"], x.tries.map(t => [esc(t.task_id), t.turns.flat().map(c => `<code>${esc(callText(c))}</code>`).join("<br>"), t.diagnosis ? esc(`${t.diagnosis.service}: ${t.diagnosis.cause}`) : "none", `<b>${t.reward}</b>: ${esc(t.reason)}`]));
     }
     const ex = o.dataExamples || {}, withEx = nodes.filter(n => ex[n.type_id] && ex[n.type_id].out);
     if (withEx.length) h += `<h3>What the data looks like</h3>${intro("Each row is one component with an example of the data it takes in and the data it gives out, so the shape of the data at each step is clear.")}`

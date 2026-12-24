@@ -2869,8 +2869,12 @@
       return hit.length ? `<span class="code-link" data-to="${hit.map(t => t.id).join(" ")}" title="Click to show ${escapeHtml(hit.map(t => t.name).join(", "))} on the canvas">${h}</span>` : h;
     }).join("\n");
     pre.querySelectorAll(".code-link").forEach(el => el.onclick = () => {
-      const ids = el.dataset.to.split(" ");
-      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), story: relationNotes(ids, fromId) }, ids.map(id => fromId ? [fromId, id] : [id]));
+      const ids = el.dataset.to.split(" "), line = el.textContent.replace(/^\d+/, "").trim();
+      // first say what THIS line does, then what the lit parts do for the selected one
+      const note = (design.line_notes || []).find(([re]) => { try { return new RegExp(re).test(line); } catch (e) { return false; } });
+      const story = relationNotes(ids, fromId);
+      if (note) { story.steps.unshift(/^#/.test(line) ? "This is a comment in the file. It says: " + line.replace(/^#+\s*/, "") : note[1]); story.title = "What this line does"; }
+      showHighlight({ label: line.slice(0, 80), story }, ids.map(id => fromId ? [fromId, id] : [id]));
     });
   }
   function renderCode(body, code, title, fromId) {
@@ -2995,7 +2999,7 @@
   }
   function loadDocument(payload) {
     const doc = payload.document || payload;
-    design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [] };
+    design = { design_id: doc.design_id || "local", name: doc.name || "Untitled", nodes: doc.nodes || [], edges: doc.edges || [], viewport: doc.viewport || { x: 40, y: 60, zoom: 1 }, groups: doc.groups || [], callouts: doc.callouts || [], ...(doc.line_notes ? { line_notes: doc.line_notes } : {}) };
     design.edges.forEach(e => { if (e.style && e.style.shape === "curved" && !e.user_styled) e.style.shape = "orthogonal"; });
     // Designs saved before every box used the new format: rebuild their insides, keeping chosen slots.
     design.nodes.forEach(n => {

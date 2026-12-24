@@ -1,282 +1,647 @@
 {
  "when": "2026-12-24",
- "model": "Qwen/Qwen2.5-1.5B-Instruct",
- "stage": "before training",
- "where": "Amazon EKS Auto Mode, us-west-2, one vLLM server on an L40S GPU, one sandbox pod per try",
+ "model": "Qwen/Qwen2.5-7B-Instruct",
+ "where": "Amazon EKS Auto Mode in us-west-2: vLLM on one L40S GPU, the GRPO trainer on another, one Nitro Sandbox per try",
  "before": {
-  "tries": 160,
-  "tasks": 40,
-  "correct": 56,
-  "cheaper_missed": 54,
-  "refused": 48,
-  "never_shipped": 2,
-  "looked_up_first": 0
+  "label": "before",
+  "model": "Qwen/Qwen2.5-7B-Instruct",
+  "tries": 80,
+  "mean_outcome": 0.11000000000000001,
+  "success_rate": 0.05,
+  "evidence_first": 0.1875,
+  "tool_calls_per_run": 5.0875,
+  "parse_errors": 0.0,
+  "rule_breaks_per_run": 0.425,
+  "right_service": 0.2,
+  "blamed_victim": 0.7375
  },
+ "after": {
+  "label": "after",
+  "model": "policy-v0017",
+  "tries": 80,
+  "mean_outcome": 0.2575,
+  "success_rate": 0.1125,
+  "evidence_first": 0.425,
+  "tool_calls_per_run": 6.025,
+  "parse_errors": 0.025,
+  "rule_breaks_per_run": 0.25,
+  "right_service": 0.475,
+  "blamed_victim": 0.4875
+ },
+ "baselines": [
+  {
+   "name": "Blame the alerting service",
+   "kind": "program",
+   "mean_outcome": 0.0,
+   "n": 40
+  },
+  {
+   "name": "Blame the service with the most error lines",
+   "kind": "program",
+   "mean_outcome": 0.0,
+   "n": 40
+  },
+  {
+   "name": "Blame the latest deploy",
+   "kind": "program",
+   "mean_outcome": 0.065,
+   "n": 40
+  },
+  {
+   "name": "Follow the anomalies down the dependencies (no fault knowledge)",
+   "kind": "program",
+   "mean_outcome": 0.365,
+   "n": 40
+  },
+  {
+   "name": "Hand-written rules that know all nine fault signatures",
+   "kind": "program",
+   "mean_outcome": 0.875,
+   "n": 40
+  },
+  {
+   "name": "Amazon Nova Micro",
+   "kind": "model, no training",
+   "mean_outcome": 0.03,
+   "n": 40,
+   "note": "hosted on Amazon Bedrock, same tools and grader, run on a laptop"
+  },
+  {
+   "name": "Amazon Nova Lite",
+   "kind": "model, no training",
+   "mean_outcome": 0.21,
+   "n": 40,
+   "note": "hosted on Amazon Bedrock, same tools and grader, run on a laptop"
+  },
+  {
+   "name": "Qwen3 32B",
+   "kind": "model, no training",
+   "mean_outcome": 0.46,
+   "n": 40,
+   "note": "hosted on Amazon Bedrock, same tools and grader, run on a laptop"
+  },
+  {
+   "name": "Claude Haiku 4.5",
+   "kind": "model, no training",
+   "mean_outcome": 0.9,
+   "n": 40,
+   "note": "hosted on Amazon Bedrock, same tools and grader, run on a laptop"
+  },
+  {
+   "name": "Qwen2.5-7B, before training",
+   "kind": "model, no training",
+   "mean_outcome": 0.11,
+   "n": 40,
+   "note": "80 tries on the EKS run"
+  },
+  {
+   "name": "Qwen2.5-7B, after 16 GRPO steps",
+   "kind": "trained",
+   "mean_outcome": 0.258,
+   "n": 40,
+   "note": "80 tries on the EKS run"
+  }
+ ],
  "tries": [
   {
-   "task_id": "ship-O-0001",
-   "trial": 0,
-   "instruction": "Ship order O-0001 with the cheapest carrier that can carry it.",
-   "order": {
-    "weight_kg": 3,
-    "status": "pending",
-    "carrier": null
-   },
-   "order_id": "O-0001",
-   "calls": [
-    {
-     "name": "ship",
-     "arguments": {
-      "order_id": "O-0001",
-      "carrier": "fedex"
-     },
-     "result": {
-      "order_id": "O-0001",
-      "status": "shipped",
-      "carrier": "fedex",
-      "cost": 20
-     }
-    }
-   ],
-   "final_text": "The order for O-0001 has been shipped using FedEx at a cost of $20. The delivery should start soon. The shipping process started on [date].",
-   "turns": 2,
-   "reward": 0.4,
-   "reason": "shipped with fedex, but usps was cheaper for 3kg",
-   "looked_up_first": false
-  },
-  {
-   "task_id": "ship-O-0001",
-   "trial": 2,
-   "instruction": "Ship order O-0001 with the cheapest carrier that can carry it.",
-   "order": {
-    "weight_kg": 3,
-    "status": "pending",
-    "carrier": null
-   },
-   "order_id": "O-0001",
-   "calls": [
-    {
-     "name": "ship",
-     "arguments": {
-      "order_id": "O-0001",
-      "carrier": "usps"
-     },
-     "result": {
-      "order_id": "O-0001",
-      "status": "shipped",
-      "carrier": "usps",
-      "cost": 5
-     }
-    }
-   ],
-   "final_text": "The order O-0001 has been shipped using USPS at a cost of $5. The shipment details include:\n\n- Order ID: O-0001\n- Status: Shipped\n- Carrier: USPS\n- Cost: $5",
-   "turns": 2,
-   "reward": 1,
-   "reason": "shipped with the cheapest valid carrier (usps)",
-   "looked_up_first": false
-  },
-  {
-   "task_id": "ship-O-0002",
-   "trial": 0,
-   "instruction": "Ship order O-0002 with the cheapest carrier that can carry it.",
-   "order": {
-    "weight_kg": 27,
-    "status": "pending",
-    "carrier": null
-   },
-   "order_id": "O-0002",
-   "calls": [
-    {
-     "name": "ship",
-     "arguments": {
-      "order_id": "O-0002",
-      "carrier": "ups"
-     },
-     "result": {
-      "error": "ups refuses: 27kg is over its 10kg limit. Shipping window lost."
-     }
-    }
-   ],
-   "final_text": "The UPS carrier refused because the order exceeds its maximum allowable weight of 10 kg. Therefore, the shipping options available to you are USPS and FedEx. Which carrier would you like to proceed wi",
-   "turns": 2,
-   "reward": 0,
-   "reason": "a carrier refused the package and the window was lost",
-   "looked_up_first": false
-  }
- ],
- "scored": [
-  {
-   "label": "shipped without looking, carrier too dear",
-   "task_id": "ship-O-1067",
-   "trial": 0,
-   "instruction": "Ship order O-1067 with the cheapest carrier that can carry it.",
-   "weight_kg": 1,
+   "task_id": "INC-4358",
+   "trial": 1,
+   "label": "right service and right cause",
+   "alert": "api-gateway: error rate above 5% for 10 minutes (now 21.2%)",
+   "truth": "auth: bad_config_deploy",
    "turns": [
     [
      {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"ups\"}",
-      "result": "{\n  \"order_id\": \"O-1067\",\n  \"status\": \"shipped\",\n  \"carrier\": \"ups\",\n  \"cost\": 10\n}"
+      "name": "list_services",
+      "args": {}
      }
     ],
-    []
+    [
+     {
+      "name": "get_metrics",
+      "args": {
+       "service": "api-gateway"
+      }
+     }
+    ],
+    [
+     {
+      "name": "search_logs",
+      "args": {
+       "service": "api-gateway",
+       "query": "",
+       "limit": 10
+      }
+     }
+    ],
+    [
+     {
+      "name": "search_logs",
+      "args": {
+       "service": "auth",
+       "query": "",
+       "limit": 10
+      }
+     }
+    ],
+    [
+     {
+      "name": "get_config",
+      "args": {
+       "service": "auth"
+      }
+     }
+    ],
+    [
+     {
+      "name": "recent_deploys",
+      "args": {}
+     }
+    ],
+    [
+     {
+      "name": "submit_diagnosis",
+      "args": {
+       "service": "auth",
+       "cause": "bad_config_deploy"
+      }
+     }
+    ]
    ],
-   "grader": {
-    "reward": 0.4,
-    "reason": "shipped with ups, but usps was cheaper for 1kg"
+   "turn_scores": [
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 1.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 1.0
+    }
+   ],
+   "reward": 1.0,
+   "reason": "right service and cause (auth: bad_config_deploy)",
+   "diagnosis": {
+    "service": "auth",
+    "cause": "bad_config_deploy"
    },
+   "looked": [
+    "api-gateway",
+    "auth"
+   ],
+   "trainer": {
+    "outcome": 1.0,
+    "steps": 0.8574,
+    "shaping": 0.6756,
+    "broken_rules": 1,
+    "judge": "ok",
+    "score": 1.4328
+   }
+  },
+  {
+   "task_id": "INC-4358",
+   "trial": 2,
+   "label": "right service, wrong cause",
+   "alert": "api-gateway: error rate above 5% for 10 minutes (now 21.2%)",
+   "truth": "auth: bad_config_deploy",
+   "turns": [
+    [
+     {
+      "name": "list_services",
+      "args": {}
+     }
+    ],
+    [
+     {
+      "name": "get_metrics",
+      "args": {
+       "service": "api-gateway"
+      }
+     }
+    ],
+    [
+     {
+      "name": "search_logs",
+      "args": {
+       "service": "api-gateway",
+       "query": "",
+       "limit": 10
+      }
+     }
+    ],
+    [
+     {
+      "name": "get_config",
+      "args": {
+       "service": "auth"
+      }
+     }
+    ],
+    [
+     {
+      "name": "recent_deploys",
+      "args": {}
+     }
+    ],
+    [
+     {
+      "name": "submit_diagnosis",
+      "args": {
+       "service": "auth",
+       "cause": "connection_pool_exhausted"
+      }
+     }
+    ]
+   ],
+   "turn_scores": [
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 1.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 1.0
+    }
+   ],
+   "reward": 0.4,
+   "reason": "right service (auth) but wrong cause: said connection_pool_exhausted, it was bad_config_deploy",
+   "diagnosis": {
+    "service": "auth",
+    "cause": "connection_pool_exhausted"
+   },
+   "looked": [
+    "api-gateway",
+    "auth"
+   ],
    "trainer": {
     "outcome": 0.4,
-    "steps": -1,
-    "shaping": 0.98,
+    "steps": 0.8574,
+    "shaping": 0.7096,
     "broken_rules": 0,
-    "judge": "judge failed: AccessDeniedException",
-    "score": 1.08
+    "judge": "ok",
+    "score": 1.3668
    }
   },
   {
-   "label": "shipped without looking, right carrier",
-   "task_id": "ship-O-1011",
-   "trial": 1,
-   "instruction": "Ship order O-1011 with the cheapest carrier that can carry it.",
-   "weight_kg": 18,
-   "turns": [
-    [
-     {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1011\", \"carrier\": \"fedex\"}",
-      "result": "{\n  \"order_id\": \"O-1011\",\n  \"status\": \"shipped\",\n  \"carrier\": \"fedex\",\n  \"cost\": 20\n}"
-     }
-    ],
-    []
-   ],
-   "grader": {
-    "reward": 1,
-    "reason": "shipped with the cheapest valid carrier (fedex)"
-   },
-   "trainer": {
-    "outcome": 1,
-    "steps": -1,
-    "shaping": 0.98,
-    "broken_rules": 0,
-    "judge": "judge failed: AccessDeniedException",
-    "score": 1.68
-   }
-  },
-  {
-   "label": "shipped without looking, refused",
-   "task_id": "ship-O-1011",
+   "task_id": "INC-4358",
    "trial": 0,
-   "instruction": "Ship order O-1011 with the cheapest carrier that can carry it.",
-   "weight_kg": 18,
+   "label": "blamed the wrong service",
+   "alert": "api-gateway: error rate above 5% for 10 minutes (now 21.2%)",
+   "truth": "auth: bad_config_deploy",
    "turns": [
     [
      {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1011\", \"carrier\": \"ups\"}",
-      "result": "{\n  \"error\": \"ups refuses: 18kg is over its 10kg limit. Shipping window lost.\"\n}"
+      "name": "list_services",
+      "args": {}
      }
     ],
-    []
-   ],
-   "grader": {
-    "reward": 0,
-    "reason": "a carrier refused the package and the window was lost"
-   },
-   "trainer": {
-    "outcome": 0,
-    "steps": -1,
-    "shaping": -0.12,
-    "broken_rules": 0,
-    "judge": "judge failed: AccessDeniedException",
-    "score": -0.42
-   }
-  },
-  {
-   "label": "tried all three carriers at once",
-   "task_id": "ship-O-1067",
-   "trial": 5,
-   "instruction": "Ship order O-1067 with the cheapest carrier that can carry it.",
-   "weight_kg": 1,
-   "turns": [
     [
      {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"usps\"}",
-      "result": "{\n  \"order_id\": \"O-1067\",\n  \"status\": \"shipped\",\n  \"carrier\": \"usps\",\n  \"cost\": 5\n}"
-     },
-     {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"ups\"}",
-      "result": "{\n  \"error\": \"the episode is over\"\n}"
-     },
-     {
-      "name": "ship",
-      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"fedex\"}",
-      "result": "{\n  \"error\": \"the episode is over\"\n}"
+      "name": "get_metrics",
+      "args": {
+       "service": "api-gateway"
+      }
      }
     ],
-    []
+    [
+     {
+      "name": "search_logs",
+      "args": {
+       "service": "api-gateway",
+       "query": ""
+      }
+     }
+    ],
+    [
+     {
+      "name": "get_config",
+      "args": {
+       "service": "auth"
+      }
+     }
+    ],
+    [
+     {
+      "name": "get_config",
+      "args": {
+       "service": "catalog"
+      }
+     }
+    ],
+    [
+     {
+      "name": "get_config",
+      "args": {
+       "service": "search"
+      }
+     }
+    ],
+    [
+     {
+      "name": "recent_deploys",
+      "args": {}
+     }
+    ],
+    [
+     {
+      "name": "submit_diagnosis",
+      "args": {
+       "service": "search",
+       "cause": "slow_query"
+      }
+     }
+    ]
    ],
-   "grader": {
-    "reward": 1,
-    "reason": "shipped with the cheapest valid carrier (usps)"
+   "turn_scores": [
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.0
+    },
+    {
+     "step": 1.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    },
+    {
+     "step": 0.0,
+     "calls": 1,
+     "invalid": 0,
+     "phi": 0.5
+    }
+   ],
+   "reward": 0.0,
+   "reason": "blamed search; the cause was auth: bad_config_deploy",
+   "diagnosis": {
+    "service": "search",
+    "cause": "slow_query"
    },
+   "looked": [
+    "api-gateway",
+    "auth",
+    "catalog",
+    "search"
+   ],
    "trainer": {
-    "outcome": 1,
-    "steps": -3,
-    "shaping": 0.74,
+    "outcome": 0.0,
+    "steps": 0.8574,
+    "shaping": 0.2941,
     "broken_rules": 0,
-    "judge": "judge failed: AccessDeniedException",
-    "score": 0.84
+    "judge": "ok",
+    "score": 0.5513
    }
   }
  ],
- "scored_step": 1,
  "group": {
-  "task": "ship-O-1067",
-  "weight_kg": 1,
+  "task": "INC-4156",
+  "step": 2,
+  "truth": "payments: cpu_throttling",
   "scores": [
    {
     "trial": 0,
     "outcome": 0.4,
-    "score": 1.08
+    "score": 0.426,
+    "diagnosis": "payments: connection_pool_exhausted"
    },
    {
     "trial": 1,
-    "outcome": 0.4,
-    "score": 1.08
+    "outcome": 1.0,
+    "score": 0.2321,
+    "diagnosis": "payments: cpu_throttling"
    },
    {
     "trial": 2,
-    "outcome": 0.4,
-    "score": 1.08
+    "outcome": 0.0,
+    "score": -0.0742,
+    "diagnosis": "checkout: connection_pool_exhausted"
    },
    {
     "trial": 3,
-    "outcome": 0.4,
-    "score": 1.08
+    "outcome": 0.0,
+    "score": -0.0742,
+    "diagnosis": "checkout: connection_pool_exhausted"
    },
    {
     "trial": 4,
     "outcome": 0.4,
-    "score": 1.08
+    "score": 1.4027,
+    "diagnosis": "payments: memory_leak"
    },
    {
     "trial": 5,
-    "outcome": 1,
-    "score": 0.84
+    "outcome": 0.4,
+    "score": 1.4027,
+    "diagnosis": "payments: connection_pool_exhausted"
    },
    {
     "trial": 6,
     "outcome": 0.4,
-    "score": 1.08
+    "score": 1.4388,
+    "diagnosis": "payments: memory_leak"
    },
    {
     "trial": 7,
-    "outcome": 0.4,
-    "score": 1.08
+    "outcome": 0.0,
+    "score": -0.0742,
+    "diagnosis": "checkout: connection_pool_exhausted"
    }
+  ],
+  "notes": [
+   "Try 1 named payments with cpu_throttling, the right answer. But it had looked only at checkout and picked payments from the deploy list. It submitted twice, and each diagnosis named a service it never looked at, so the step scorer took 1 point each time; the judge also counted 2 broken rules. Its R was 0.23.",
+   "Tries 4, 5 and 6 looked at payments' own metrics or logs first. They found the right service but named the wrong cause, so the grader gave 0.4. With the step points and shaping for a careful investigation, their R was 1.40 to 1.44, the highest in the group.",
+   "Tries 2, 3 and 7 blamed checkout, which only suffered from the fault. They scored 0 and R \u22120.07.",
+   "So GRPO made the careful investigations more likely and the lucky guess less likely, even though the guess had the right answer. That is the reward working as designed, and it shows its cost: a correct guess is pushed down so that careful investigation is pushed up."
   ]
- }
+ },
+ "steps": [
+  {
+   "step": 1,
+   "mean_outcome": 0.03125,
+   "mean_score": -0.349221875,
+   "evidence_first": 0.0
+  },
+  {
+   "step": 2,
+   "mean_outcome": 0.175,
+   "mean_score": 0.20649062499999998,
+   "evidence_first": 0.25
+  },
+  {
+   "step": 3,
+   "mean_outcome": 0.0125,
+   "mean_score": -0.3247625,
+   "evidence_first": 0.0
+  },
+  {
+   "step": 4,
+   "mean_outcome": 0.39375,
+   "mean_score": 0.533303125,
+   "evidence_first": 0.40625
+  },
+  {
+   "step": 5,
+   "mean_outcome": 0.2625,
+   "mean_score": 0.402603125,
+   "evidence_first": 0.28125
+  },
+  {
+   "step": 6,
+   "mean_outcome": 0.14375,
+   "mean_score": 0.14848437499999995,
+   "evidence_first": 0.21875
+  },
+  {
+   "step": 7,
+   "mean_outcome": 0.41874999999999996,
+   "mean_score": 0.909265625,
+   "evidence_first": 0.5625
+  },
+  {
+   "step": 8,
+   "mean_outcome": 0.1125,
+   "mean_score": 0.06650937500000001,
+   "evidence_first": 0.1875
+  },
+  {
+   "step": 9,
+   "mean_outcome": 0.40625,
+   "mean_score": 0.83256875,
+   "evidence_first": 0.53125
+  },
+  {
+   "step": 10,
+   "mean_outcome": 0.19999999999999998,
+   "mean_score": 0.23688749999999997,
+   "evidence_first": 0.3125
+  },
+  {
+   "step": 11,
+   "mean_outcome": 0.24375000000000002,
+   "mean_score": 0.46036875000000005,
+   "evidence_first": 0.4375
+  },
+  {
+   "step": 12,
+   "mean_outcome": 0.16875,
+   "mean_score": 0.204534375,
+   "evidence_first": 0.28125
+  },
+  {
+   "step": 13,
+   "mean_outcome": 0.45625,
+   "mean_score": 0.853453125,
+   "evidence_first": 0.59375
+  },
+  {
+   "step": 14,
+   "mean_outcome": 0.4125,
+   "mean_score": 0.86070625,
+   "evidence_first": 0.5625
+  },
+  {
+   "step": 15,
+   "mean_outcome": 0.12499999999999999,
+   "mean_score": 0.093271875,
+   "evidence_first": 0.15625
+  },
+  {
+   "step": 16,
+   "mean_outcome": 0.14375,
+   "mean_score": 0.15048437499999998,
+   "evidence_first": 0.21875
+  }
+ ]
 }

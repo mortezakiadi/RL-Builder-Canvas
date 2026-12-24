@@ -135,8 +135,8 @@
       // code sandbox and judge
       if (rw.includes("unit_test_reward")) {
         if (!nodes.some(n => n.id === "sandbox")) {
-          nodes.push({ id: "sandbox", kind: "deployment", label: "Code sandbox", sub: "Deployment · gVisor (runsc) · CPU", group: "cpu",
-            placement: ["runtimeClassName: gvisor", "NetworkPolicy: no egress", "no service account token"] });
+          nodes.push({ id: "sandbox", kind: "deployment", label: "Code sandbox", sub: "Deployment · each pod in its own Nitro Sandbox · CPU", group: "cpu", sandbox: true,
+            placement: ["runtimeClassName: isolated-sandbox: each pod runs in its own Nitro Sandbox, a small virtual machine", "NetworkPolicy: no egress", "no service account token"] });
           files["k8s/06-code-sandbox.yaml"] = sandboxYaml();
         }
         links.push({ from: wid, to: "sandbox", label: "run tests", kind: "data" });
@@ -146,16 +146,17 @@
       if (runner) {
         const box = up(runner.id, "in_sandbox")[0], harness = up(runner.id, "in_agent")[0], gym = harness && up(harness.id, "in_env")[0];
         const tries = P(runner, "tries_per_task"), turns = harness ? P(harness, "max_turns") : 8, par = box ? P(box, "max_parallel") : 64;
+        const nitro = !(box && P(box, "isolation") === "plain container");   // a Nitro Sandbox per try unless plain containers were chosen
         nodes.push({ id: "sandboxes", kind: "job", label: "Agent sandboxes: one pod per try", heading: "Inside each pod, for one try:", group: "cpu", stage,
-          containers: [{ name: "fetch (init)", sub: "takes one try off the SQS queue", code: [["agentic/runner/fetch.py", "takes one try off the queue", "Runs first in every trial pod, then exits. It takes exactly one message off the SQS queue and writes the task (instruction, order id, model name, policy version) to /logs/task.json on the pod's shared disk, where the gym and the agent read it. It keeps the message's receipt, so the message is deleted only after the trial is saved; if the pod dies first, the message comes back after 15 minutes and another pod runs the try."], ["agentic/k8s/trial-scaledjob.yaml", "the trial pod and its containers", "The ScaledJob tells KEDA: look at the SQS queue every 5 seconds and start one trial Job for each waiting message, at most the Sandbox Pool's limit at once. The TriggerAuthentication makes KEDA read the queue length with its own IAM role."]] },
-            { name: `gym ${gym ? P(gym, "name") : ""} (MCP server)`, sub: "sidecar: the tools and the world's data", code: [["agentic/gym/server.py", "the gym's MCP server", "A sidecar container that stays up while the agent works. It serves the gym's tools over MCP on localhost:8000: get_order returns an order's weight and status; ship books a carrier, and a carrier whose weight limit is too low refuses, which ends the try. Every call updates the world state and saves it to /logs/gym/, so the grader can compare before and after. It knows nothing about grading."], ["agentic/gym/Dockerfile", "the gym image", "The gym image holds only the MCP server and the world's data (orders.json). CodeBuild builds it during setup."]] },
+          containers: [{ name: "fetch (init)", sub: "takes one try off the SQS queue", code: [["agentic/runner/fetch.py", "takes one try off the queue", "Runs first in every trial pod, then exits. It takes exactly one message off the SQS queue and writes the task (instruction, incident id, model name, policy version) to /logs/task.json on the pod's shared disk, where the gym and the agent read it. It keeps the message's receipt, so the message is deleted only after the trial is saved; if the pod dies first, the message comes back after 15 minutes and another pod runs the try."], ["agentic/k8s/trial-scaledjob.yaml", "the trial pod and its containers", "The ScaledJob tells KEDA: look at the SQS queue every 5 seconds and start one trial Job for each waiting message, at most the Sandbox Pool's limit at once. The TriggerAuthentication makes KEDA read the queue length with its own IAM role."]] },
+            { name: `gym ${gym ? P(gym, "name") : ""} (MCP server)`, sub: "sidecar: the tools and the world's data", code: [["agentic/gym/server.py", "the gym's MCP server", "A sidecar container that stays up while the agent works. It builds the incident's world from its spec (13 services with 60 minutes of metrics and logs, 24 hours of deploys and every config, with one planted fault) and serves read-only tools over MCP on localhost:8000: list_services, get_metrics, search_logs, recent_deploys, get_config, and submit_diagnosis, which ends the try. The investigation has a budget of 14 calls. Every call is recorded in /logs/gym/, so the grader can check what the agent looked at. It knows nothing about grading."], ["agentic/gym/Dockerfile", "the gym image", "The gym image holds only the MCP server, the world generator (world.py) and the incident specs (incidents.json). CodeBuild builds it during setup."]] },
             { name: "agent harness", sub: `the model-and-tools loop, up to ${turns} turns`, code: [["agentic/agent/agent.py", "the agent loop", 'The loop between the model and the gym. It asks the gym for its tool list, sends the task and the tools to the vLLM server, runs each tool call the model asks for on the gym, adds the result to the conversation, and goes again until the model stops or the turn limit is reached. It records every turn, including the exact token ids the model wrote, in /logs/agent/trajectory.json, so the trainer trains on exactly those tokens. It never retries or repairs a broken call, so the score stays honest about the model.']] },
-            { name: "grader (verifier)", sub: "scores the try, saves the trial to S3", code: [["agentic/runner/verify.py", "the grader", "Runs after the agent and the gym have stopped and never talks to them. It reads the trajectory, the gym's final state and the answer key, which exists only in this image: 1.0 for the cheapest carrier that can carry the order, 0.4 for a dearer valid one, 0 if a carrier refused or nothing was shipped. Then collect.py uploads the trial folder to S3, writes the one-line summary the trainer reads, and deletes the queue message."], ["agentic/runner/collect.py", "saves the trial", "Uploads every file of the trial to S3 (trajectory, gym state before and after, score), writes a one-line summary for the trainer, then deletes the queue message."]] }],
-          sub: `KEDA ScaledJob · up to ${par} at once · gVisor · CPU`,
+            { name: "grader (verifier)", sub: "scores the try, saves the trial to S3", code: [["agentic/runner/verify.py", "the grader", "Runs after the agent and the gym have stopped and never talks to them. It reads the trajectory, the gym's record of calls and the answer key, which exists only in this image: 1.0 for the right service and cause, 0.4 for the right service with the wrong cause, 0 for a service that only suffered from the fault, any other wrong service, or no answer. It also writes the step points per turn (+1 the first time the agent looks at the faulty service, -1 for naming a service it never looked at, -0.5 for repeating a call) and the progress measure. Then collect.py uploads the trial folder to S3, writes the one-line summary the trainer reads, and deletes the queue message."], ["agentic/runner/collect.py", "saves the trial", "Uploads every file of the trial to S3 (trajectory, gym state before and after, score), writes a one-line summary for the trainer, then deletes the queue message."]] }],
+          sub: `KEDA ScaledJob · up to ${par} at once · ${nitro ? "each pod in its own Nitro Sandbox" : "plain containers"} · CPU`, sandbox: nitro,
           inside: [{ t: `agent harness: model ↔ tools, up to ${turns} turns`, note: "only the model's own tokens are trained on" },
             { t: `gym ${gym ? P(gym, "name") : ""} as an MCP server`, note: gym ? P(gym, "tools") : "" },
             { t: "grader runs after the try", note: "trajectory + score saved to S3" }],
-          placement: ["a plain container: EKS Auto Mode cannot run gVisor", "deleted after the try (one try per pod)", "runs as ServiceAccount rl-trainer, which may only use the bucket, the queue and Bedrock"] });
+          placement: [nitro ? "runtimeClassName: isolated-sandbox: the pod runs in its own Nitro Sandbox, a small virtual machine" : "a plain container, sharing the machine's kernel", "deleted after the try (one try per pod)", "runs as ServiceAccount rl-trainer, which may only use the bucket, the queue and Bedrock"] });
         const aid = `agentvllm${stage}`;
         nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
           containers: [{ name: "vLLM", sub: `serves ${(s.model && s.model.id) || "the base model"} + the current LoRA adapter`, code: [["agentic/k8s/agent-vllm.yaml", "the vLLM server and its sidecar", 'vLLM serves the base model through the OpenAI chat API with tool calling, and can load LoRA adapters while it runs. The agents choose the weights by model name: the base model for the evaluation before training, policy-vNNNN for the adapter of step NNNN during training.']] },
@@ -176,8 +177,10 @@
           links.push({ from: wid, to: "judge", label: "rule checks on each run (CAI)", kind: "data" });
         }
         agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
-        if (gym && P(gym, "name") !== "shipping-warehouse") warnings.push(`Agentic RL: the kit runs the built-in shipping-warehouse gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
-        if (box && P(box, "isolation") !== "plain container") warnings.push("Agentic RL: EKS Auto Mode nodes cannot run gVisor, so each try runs in a plain container that is deleted afterwards.");
+        if (gym && P(gym, "name") !== "incident-investigation") warnings.push(`Agentic RL: the kit runs the built-in incident-investigation gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
+        const kver = String(((settings || {}).project || {}).k8s_version || "1.36").split(".").map(Number);
+        if (nitro && (kver[0] < 1 || (kver[0] === 1 && kver[1] < 36))) warnings.push(`Agentic RL: Nitro Sandboxes need Kubernetes 1.36 or later; this project asks for ${((settings || {}).project || {}).k8s_version}. Set Kubernetes to 1.36 in the project settings.`);
+        if (box && /gVisor|Firecracker/.test(P(box, "isolation"))) warnings.push("Agentic RL: EKS Auto Mode nodes cannot run gVisor or your own Firecracker, so each try runs in a Nitro Sandbox instead, the microVM isolation built into Auto Mode.");
       }
       if (rw.includes("llm_judge_reward") || (s.rewards || []).some(r => r.type_id === "custom_scorer" && (r.params || {}).calls_bedrock)) {
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
@@ -319,17 +322,17 @@
     if (traj) String(P(traj, "weights") || "").split(",").forEach(x => { const m = x.trim().match(/^(\w+)\s+([-0-9.]+)$/); if (m && m[1] in weights) weights[m[1]] = Number(m[2]); });
     if (!steps) weights.steps = 0;
     if (!shaping) weights.shaping = 0;
-    const train = tasks ? Number(P(tasks, "train")) : 160, tasksPerStep = 8;
+    const train = tasks ? Number(P(tasks, "train")) : 64, tasksPerStep = 4;   // 4 tasks x 8 tries = 32 runs per step keeps a 7B step near 5 minutes
     const epochs = Number(P(t, "epochs")) || 1;
     return {
-      model: (s.model && s.model.id) || "Qwen/Qwen2.5-1.5B-Instruct",
+      model: (s.model && s.model.id) || "Qwen/Qwen2.5-7B-Instruct",
       steps: Math.max(1, Math.round(train * epochs / tasksPerStep)), tasks_per_step: tasksPerStep,
       group_size: Number(P(runner, "tries_per_task")) || 8,
       train_tasks: train, held_out_tasks: tasks ? Number(P(tasks, "held_out")) : 40,
       lr: Number(P(t, "learning_rate")) || 3e-5, beta: Number(P(t, "beta")) || 0, temperature: Number(P(t, "temperature")) || 1,
-      eval_trials: ev ? Number(P(ev, "tries")) : 4, eval_judge: ev ? P(ev, "judge") : "us.anthropic.claude-sonnet-5-5",
-      max_turns: harness ? Number(P(harness, "max_turns")) : 8, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
-      trial_timeout_s: box ? Number(P(box, "timeout_s")) : 300, trial_cpu: box ? Number(P(box, "cpu")) : 1, wait_seconds: 1500,
+      eval_trials: ev ? Number(P(ev, "tries")) : 2, eval_judge: ev ? P(ev, "judge") : "us.anthropic.claude-sonnet-5-5",
+      max_turns: harness ? Number(P(harness, "max_turns")) : 10, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
+      trial_timeout_s: box ? Number(P(box, "timeout_s")) : 300, runtime_class: box && P(box, "isolation") === "plain container" ? "" : "isolated-sandbox", trial_cpu: box ? Number(P(box, "cpu")) : 0.5, wait_seconds: 1500,
       reward: {
         weights, aggregate: traj ? P(traj, "aggregate") : "discounted sum", gamma: traj ? Number(P(traj, "gamma")) : 0.95,
         gate_on_success: traj ? !!P(traj, "gate_on_success") : false,
@@ -352,7 +355,7 @@
       { id: "nvidia", label: "NVIDIA device plugin", sub: "built into Auto Mode nodes", mono: "NV" },
       { id: "podid", label: "Pod Identity agent", sub: "built into Auto Mode; gives pods the IAM role", mono: "ID" }];
     if (o.ray) addons.push({ id: "kuberay", label: "KubeRay operator", sub: "runs RayJobs", mono: "Ray" });
-    if (o.sandbox) addons.push({ id: "gvisor", label: "gVisor (runsc)", sub: "sandboxed container runtime", mono: "gV" });
+    if (o.sandbox || o.agentic) addons.push({ id: "nitro", label: "Nitro Sandbox runtime", sub: "built into Auto Mode: a microVM per sandboxed pod", mono: "NS" });
     if (o.agentic) {
       addons.push({ id: "keda", label: "KEDA", sub: "scales the agent sandboxes on queue length", mono: "KEDA" });
       aws.push({ id: "sqs", label: "Amazon SQS queue", sub: "rl-canvas-trials: one message per try", mono: "SQS" });
@@ -392,7 +395,7 @@ metadata:
   name: ${NS}
 ---
 # deploy/setup.sh links this service account to an IAM role with EKS Pod Identity,
-# so the pods can read and write the bucket (and call Bedrock when a part needs it).
+# so the pods can read and write the bucket (and call Bedrock when a component needs it).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -491,7 +494,10 @@ spec:
           values: ["${p.family}"]
         - key: eks.amazonaws.com/instance-gpu-count
           operator: In
-          values: ["${p.gpus}"]         # exactly the GPUs one pod asks for; Auto Mode picks the size that has room
+          values: ["${p.gpus}"]         # exactly the GPUs one pod asks for
+        - key: eks.amazonaws.com/instance-size
+          operator: In
+          values: ${JSON.stringify(p.gpus === 1 ? ["xlarge", "2xlarge"] : ["12xlarge", "16xlarge", "24xlarge", "48xlarge"])}   # the smallest sizes: Auto Mode otherwise may pick a 4x dearer machine with the same GPU
         - key: karpenter.sh/capacity-type
           operator: In
           values: ["on-demand"]
@@ -804,13 +810,7 @@ spec:
 `;
   }
   function sandboxYaml() {
-    return header("Isolated code runner for the unit-test reward. Uses gVisor; install it on a node group first (RuntimeClass gvisor).") + `apiVersion: node.k8s.io/v1
-kind: RuntimeClass
-metadata:
-  name: gvisor
-handler: runsc
----
-apiVersion: apps/v1
+    return header("Isolated code runner for the unit-test reward. Each pod runs in its own Nitro Sandbox (RuntimeClass isolated-sandbox, built into EKS Auto Mode from Kubernetes 1.36).") + `apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: code-sandbox
@@ -823,7 +823,7 @@ spec:
     metadata:
       labels: { app: code-sandbox }
     spec:
-      runtimeClassName: gvisor
+      runtimeClassName: isolated-sandbox
       automountServiceAccountToken: false
       containers:
         - name: runner
@@ -1043,7 +1043,7 @@ ${warnings.length ? warnings.map(w => "- " + w).join("\n") : "- Nothing flagged.
 AWS_PROFILE=${A.profile || "default"}
 AWS_REGION=${A.region || "us-west-2"}
 CLUSTER_NAME=${Pj.cluster || "rl-canvas"}
-K8S_VERSION=${Pj.k8s_version || "1.35"}
+K8S_VERSION=${Pj.k8s_version || "1.36"}   # 1.36 or later: Nitro Sandboxes need it
 # S3 bucket for code, data and results. Empty: rl-canvas-<account id>-<region>, created by setup.sh.
 BUCKET=${Pj.bucket || ""}
 # Your Project Code folder${project ? " (from the Project Code part on the canvas)" : " (none on the canvas)"}.
@@ -1397,18 +1397,18 @@ agentic_run() {  # the vLLM server the agents call, the trial sandboxes (KEDA), 
   aws s3 rm "s3://$BUCKET/runs/agentic/" --recursive --quiet || true
   eval "$(python3 -c "
 import json; c = json.load(open('$ROOT/agentic/agentic.json'))
-print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s' % (c['model'], c['max_parallel'], c['max_turns'], c['trial_timeout_s'], c['trial_cpu']))")"
+print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s RUNTIME_CLASS=%s' % (c['model'], c['max_parallel'], c['max_turns'], c['trial_timeout_s'], c['trial_cpu'], c.get('runtime_class') or 'none'))")"
   for f in "$ROOT"/agentic/k8s/*.yaml; do
     sed -e "s|YOUR_BUCKET|$BUCKET|g" -e "s|YOUR_REGISTRY|$REGISTRY|g" -e "s|YOUR_REGION|$AWS_REGION|g" -e "s|YOUR_QUEUE_URL|$QUEUE_URL|g" \\
         -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" \\
-        -e "s|TRIAL_TIMEOUT|$TRIAL_TIMEOUT|g" -e "s|TRIAL_CPU|$TRIAL_CPU|g" -e "s|TRIAL_STEPS|$MAXS|g" "$f" > "$A/$(basename "$f")"
+        -e "s|TRIAL_TIMEOUT|$TRIAL_TIMEOUT|g" -e "s|TRIAL_CPU|$TRIAL_CPU|g" -e "s|RUNTIME_CLASS|$RUNTIME_CLASS|g" -e "/runtimeClassName: none/d" -e "s|TRIAL_STEPS|$MAXS|g" "$f" > "$A/$(basename "$f")"
   done
   kubectl apply -f "$A/agent-vllm.yaml"
   echo "  waiting for the vLLM server (a GPU node starts, then the model loads)"
   kubectl -n ${NS} rollout status deploy/vllm-agent --timeout=40m
   kubectl apply -f "$A/trial-scaledjob.yaml"
   kubectl -n ${NS} create configmap agentic-trainer --from-file=trainer.py="$ROOT/agentic/trainer/trainer.py" \\
-    --from-file=agentic.json="$ROOT/agentic/agentic.json" --from-file=instructions.json="$ROOT/agentic/tasks/instructions.json" --dry-run=client -o yaml | kubectl apply -f -
+    --from-file=agentic.json="$ROOT/agentic/agentic.json" --from-file=instructions.json="$ROOT/agentic/tasks/instructions.json" --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -   # server-side: the task list is too big for the last-applied annotation
   run_job_file "$A/trainer-job.yaml" || { kubectl -n ${NS} logs job/agentic-grpo --tail=60 || true; return 1; }
   kubectl -n ${NS} logs job/agentic-grpo | grep -E "^(Agentic GRPO|step |EVAL )" || true
   kubectl delete -f "$A/trial-scaledjob.yaml" --ignore-not-found >/dev/null

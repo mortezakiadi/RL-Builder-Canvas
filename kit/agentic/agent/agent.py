@@ -52,10 +52,14 @@ async def run_episode(task):
             for turn in range(MAX_TURNS):
                 prompt_messages = json.loads(json.dumps(messages))
                 t0 = time.time()
-                r = llm.chat.completions.create(
-                    model=task["model"], messages=messages, tools=tools, tool_choice="auto",
-                    temperature=float(task.get("temperature", 1.0)), max_tokens=int(os.environ.get("MAX_TOKENS", "256")),
-                    logprobs=True, extra_body={"return_tokens_as_token_ids": True})
+                try:
+                    r = llm.chat.completions.create(
+                        model=task["model"], messages=messages, tools=tools, tool_choice="auto",
+                        temperature=float(task.get("temperature", 1.0)), max_tokens=int(os.environ.get("MAX_TOKENS", "256")),
+                        logprobs=True, extra_body={"return_tokens_as_token_ids": True})
+                except Exception as e:                  # e.g. the conversation no longer fits the model's context
+                    stop_reason = "model_error: " + type(e).__name__ + ": " + str(e)[:200]
+                    break
                 choice = r.choices[0]
                 token_ids = [int(t.token.split(":", 1)[1]) for t in (choice.logprobs.content or [])]
                 raw_text = "".join(t.bytes and bytes(t.bytes).decode("utf-8", "replace") or ""
@@ -87,6 +91,9 @@ async def run_episode(task):
                                                  "arguments": c.function.arguments, "result": text})
                     messages.append({"role": "tool", "content": text})
                 turns.append(record)
+                if any("investigation is over" in c["result"] for c in record["tool_calls"]):
+                    stop_reason = "submitted"          # the gym ended the try: nothing more to do
+                    break
             return {"task_id": task["task_id"], "model": task["model"],
                     "policy_version": task.get("policy_version", 0), "tools": tools,
                     "stop_reason": stop_reason, "turns": turns, "messages": messages}

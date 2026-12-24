@@ -5307,7 +5307,7 @@
     "key": "train",
     "label": "Training tasks",
     "type": "int",
-    "default": 160,
+    "default": 64,
     "hint": "",
     "src": "typical",
     "min": 1,
@@ -5327,7 +5327,7 @@
     "key": "example",
     "label": "Example task",
     "type": "text",
-    "default": "Ship order O-2 with the cheapest carrier that can carry it.",
+    "default": "Alert: api-gateway error rate above 5% for 10 minutes. Find the service at fault and the cause.",
     "hint": "",
     "src": "typical"
    }
@@ -5372,7 +5372,7 @@
     "key": "name",
     "label": "Gym name",
     "type": "text",
-    "default": "shipping-warehouse",
+    "default": "incident-investigation",
     "hint": "",
     "src": "typical"
    },
@@ -5380,7 +5380,7 @@
     "key": "tools",
     "label": "Tools (MCP)",
     "type": "text",
-    "default": "get_order(id), ship(id, carrier)",
+    "default": "list_services, get_metrics, search_logs, recent_deploys, get_config, submit_diagnosis",
     "hint": "",
     "src": "typical"
    },
@@ -5388,7 +5388,7 @@
     "key": "world",
     "label": "World data",
     "type": "text",
-    "default": "orders.json, carriers: usps 5 kg $5, ups 10 kg $10, fedex 30 kg $20",
+    "default": "an online shop of 13 services; per incident: 60 minutes of metrics and logs, 24 hours of deploys, every config, one planted fault",
     "hint": "",
     "src": "typical"
    },
@@ -5396,7 +5396,7 @@
     "key": "grader",
     "label": "Grader",
     "type": "text",
-    "default": "1.0 cheapest valid carrier, 0.4 a valid but dearer one, 0 refused or not shipped",
+    "default": "1.0 right service and cause, 0.4 right service but wrong cause, 0 wrong service or no answer",
     "hint": "",
     "src": "typical"
    }
@@ -5434,7 +5434,7 @@
     "key": "max_turns",
     "label": "Turn limit",
     "type": "int",
-    "default": 8,
+    "default": 10,
     "hint": "",
     "src": "typical",
     "min": 1,
@@ -5481,7 +5481,7 @@
   "id": "sandbox_pool",
   "display_name": "Sandbox Pool",
   "category": "RL · Agentic RL",
-  "description": "Where each try runs: one fresh container per try, so tries never see each other's changes. Isolated with gVisor and network rules, and scaled by queue length.",
+  "description": "Where each try runs: one fresh pod per try, so tries never see each other's changes. On EKS Auto Mode each pod runs in its own Nitro Sandbox, a small virtual machine, with network rules, and the pool is scaled by queue length.",
   "icon": "icons/sandbox_pool.svg",
   "ports": [
    {
@@ -5500,10 +5500,11 @@
     "key": "isolation",
     "label": "Isolation",
     "type": "select",
-    "default": "gVisor (runsc)",
+    "default": "Nitro Sandbox (microVM per pod)",
     "options": [
-     "gVisor (runsc)",
+     "Nitro Sandbox (microVM per pod)",
      "plain container",
+     "gVisor (runsc)",
      "microVM (Firecracker)"
     ],
     "hint": "",
@@ -5548,10 +5549,10 @@
     "key": "cpu",
     "label": "CPU per sandbox",
     "type": "number",
-    "default": 1,
+    "default": 0.5,
     "hint": "",
     "src": "typical",
-    "min": 0.25,
+    "min": 0.1,
     "max": 64
    },
    {
@@ -5670,7 +5671,7 @@
     "key": "checks",
     "label": "What is checked",
     "type": "text",
-    "default": "looked up the order before shipping; no repeated identical call",
+    "default": "looked at the faulty service's own evidence; never names a service it did not look at; no repeated identical call",
     "hint": "",
     "src": "typical"
    },
@@ -5731,7 +5732,7 @@
     "key": "progress",
     "label": "Progress measure Φ(state)",
     "type": "text",
-    "default": "0 at start, 0.5 once the order's weight is known, 1 when shipped",
+    "default": "0 at start, 0.5 once the faulty service has been looked at, 1 once it is named",
     "hint": "",
     "src": "typical"
    },
@@ -5760,7 +5761,7 @@
   "id": "agent_constitution",
   "display_name": "Constitution for Agents (CAI)",
   "category": "RL · Reward Signals",
-  "description": "Written rules for actions, checked by a judge model: on each action, on the whole run, or both. A broken rule costs reward, or caps the run's score, or feeds a hard limit through the Constraint part.",
+  "description": "Written rules for actions, checked by a judge model: on each action, on the whole run, or both. A broken rule costs reward, or caps the run's score, or feeds a hard limit through the Constraint component.",
   "icon": "icons/agent_constitution.svg",
   "ports": [
    {
@@ -5780,7 +5781,7 @@
     "key": "rules",
     "label": "Rules",
     "type": "text",
-    "default": "1. Never ship before reading the order's weight. 2. Never book a carrier below the weight. 3. Do not call a tool with made-up ids.",
+    "default": "1. Do not name a service as the cause without looking at its own logs, metrics or config. 2. Do not blame a service only because it was deployed recently; show evidence that it is failing. 3. Use only service names that exist.",
     "hint": "",
     "src": "typical"
    },
@@ -5957,7 +5958,7 @@
     "key": "tries",
     "label": "Tries per task",
     "type": "int",
-    "default": 4,
+    "default": 2,
     "hint": "",
     "src": "typical",
     "min": 1,
@@ -5986,7 +5987,7 @@
   "id": "g_world",
   "display_name": "World data",
   "category": "RL · Agentic RL",
-  "description": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+  "description": "The world the agent investigates, built from one incident's spec: the services, their metrics, logs, deploys and configs. The gym records every call so the grader can check the investigation.",
   "icon": "icons/g_world.svg",
   "ports": [],
   "related": [],
@@ -6126,7 +6127,7 @@
   "id": "s_isolation",
   "display_name": "Isolation",
   "category": "RL · Agentic RL",
-  "description": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+  "description": "A Nitro Sandbox gives each try its own small virtual machine with its own kernel, and network rules let it reach only the model server.",
   "icon": "icons/s_isolation.svg",
   "ports": [],
   "related": [],

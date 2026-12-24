@@ -343,7 +343,7 @@
   // namespace, node pool) a canvas box, every connection a canvas line. Ids are stable, so
   // the layout you arrange (positions, bends, colours, labels) is kept per design and put back.
   const TYPE_OF = { s3: "infra_s3", iam: "infra_iam", ecr: "infra_ecr", judge: "infra_bedrock", hub: "infra_hf", tracker: "infra_tracker",
-    karpenter: "infra_automode", nvidia: "infra_nvidia", podid: "infra_podid", kuberay: "infra_kuberay", gvisor: "infra_gvisor", keda: "infra_keda", sqs: "infra_sqs",
+    karpenter: "infra_automode", nvidia: "infra_nvidia", podid: "infra_podid", kuberay: "infra_kuberay", gvisor: "infra_gvisor", nitro: "infra_nitro", keda: "infra_keda", sqs: "infra_sqs",
     sa: "infra_sa", secret: "infra_secret", cm: "infra_script", pvc: "infra_settings", netpol: "infra_netpol", quota: "infra_quota" };
   const KIND_TYPE = { job: "infra_job", indexedjob: "infra_job", rayjob: "infra_rayjob", deployment: "infra_deployment", storage: "infra_s3", external: "infra_hf" };
   const PATTERN = { data: "solid", sync: "dashed", metric: "dotted", security: "dashed", config: "dotted", control: "dashed" };
@@ -396,7 +396,8 @@
         "Network rules: pods in the rl-canvas namespace may receive traffic only from other pods in the same namespace. When there is a code sandbox, it may receive requests but send nothing out, so model-written code cannot reach the internet.")],
       cm: [whole("k8s/05-training-script.yaml", "",
         "Puts the exported training script into the cluster as a ConfigMap and mounts it at /app/train_trl.py in every training pod. Each job runs only its own stage of the script.")],
-      sandbox: [whole("k8s/06-code-sandbox.yaml", "", "A small server that runs model-written code against tests, inside gVisor, a sandboxed runtime, with no service account and no outgoing network.")],
+      nitro: [whole("deploy/cluster.yaml", "built into Auto Mode; nothing to install", "Nothing to install: EKS Auto Mode includes the Nitro Sandbox runtime on clusters with Kubernetes 1.36 or later. A pod asks for it with runtimeClassName: isolated-sandbox, and Auto Mode starts a machine type that supports it.")],
+      sandbox: [whole("k8s/06-code-sandbox.yaml", "", "A small server that runs model-written code against tests. Each pod runs in its own Nitro Sandbox, a small virtual machine, with no service account and no outgoing network.")],
       tracker: [whole("k8s/07-tracker.yaml", "", "Runs the experiment tracker as a server in the cluster, so you can watch training curves.")],
       eval: matching(/^k8s\/90-evaluation/, "", "This Job runs after the last training stage, on one GPU. It downloads your Project Code and the trained model from S3, runs your evaluation command (for example: write answers to the held-out prompts and score them with the final judge), and copies everything it wrote to s3://<bucket>/runs/evaluation/out."),
       serve: [whole("k8s/95-serving.yaml", "", "Runs the trained model behind an API: it downloads the model from S3 and starts the serving engine. A Service gives the pods one address inside the cluster.")],
@@ -477,6 +478,10 @@
             else if (ci) nodes[nodes.length - 1].code = codeFor(n.id, m.files);
             ids.push(cid);
           });
+          if (n.sandbox) podGroups.push({ id: `g-sbx-${n.id}`, label: "Nitro Sandbox: a small virtual machine for each pod", node_ids: ids, pad: 14, color: "#d97706",
+            info: ["runtimeClassName: isolated-sandbox. EKS Auto Mode runs each of these pods in its own Nitro Sandbox, a Firecracker microVM with its own kernel.",
+              "The AWS Nitro hypervisor keeps it apart from the machine and from the other tries, so code an agent runs cannot reach them.",
+              "All containers of the pod share that one sandbox. It is sized from the pod's CPU and memory requests, at least one whole vCPU."] });
           podGroups.push({ id: `g-pod-${n.id}`, label: `Pod: ${n.label}`, node_ids: ids, pad: 8, color: "#326ce5",
             info: [n.sub || "", "Each box inside is one container of this pod. They share the pod's network and its disk."] });
           mMembers.push(...ids);
@@ -543,7 +548,7 @@
       iam: ["POD_ROLE", "role-arn", "iam (create-role|put-role-policy)"], judge: ["[Bb]edrock", "JUDGE"], hub: ["HF_HOME", "[Hh]ugging ?[Ff]ace", "HF_TOKEN"],
       sa: ["rl-trainer\\b"], pvc: ["rl-canvas-settings"], secret: ["rl-canvas-tokens", "HF_TOKEN"], cm: ["rl-canvas-script"], quota: ["ResourceQuota", "rl-canvas-quota"],
       netpol: ["NetworkPolicy"], keda: ["\\b[Kk][Ee][Dd][Aa]\\b", "ScaledJob", "TriggerAuthentication"], karpenter: ["NodePool", "instance-family", "nodeSelector"],
-      nvidia: ["nvidia\\.com/gpu"], podid: ["pod-identity", "podIdentity"],
+      nvidia: ["nvidia\\.com/gpu"], podid: ["pod-identity", "podIdentity"], nitro: ["runtimeClassName", "isolated-sandbox"],
       sandboxes: ["name: fetch\\b", "fetch\\.py"], "sandboxes--c1": ["name: gym\\b", "rl-canvas-gym", "server\\.py", "orders\\.json"],
       "sandboxes--c2": ["name: agent\\b", "rl-canvas-agent", "agent\\.py", "MAX_TURNS"], "sandboxes--c3": ["name: verifier\\b", "verify\\.py", "collect\\.py", "ground_truth"],
     };
@@ -572,6 +577,7 @@
       s3: { topic: "data", order: 10, say: "{pod} reads its inputs from the S3 bucket and writes its results back there: the code, the trained adapters, the record of every try and the final scores." },
       judge: { topic: "outside", order: 11, say: "{pod} sends text to a judge model on Amazon Bedrock, and the judge sends back a score or the rules that were broken." },
       hub: { topic: "outside", order: 12, say: "{pod} downloads the base model from Hugging Face Hub when it starts." },
+      nitro: { topic: "machine", order: 15, say: "{pod} runs inside its own Nitro Sandbox, a small virtual machine with its own kernel, so code the agent runs cannot reach the machine or the other tries." },
       karpenter: { topic: "machine", order: 13, say: "When {pod} is waiting for room, the Karpenter add-on starts a machine of the right type, and removes that machine 5 minutes after it is empty." },
       nvidia: { topic: "machine", order: 14, say: "The NVIDIA device plugin tells Kubernetes how many GPUs each machine has, so {pod} lands on a machine with a free GPU." },
       quota: { topic: "limits", order: 15, say: "The quota “{self}” caps how many GPUs and pods this namespace may ask for, so a mistake cannot start dozens of machines." },
@@ -595,7 +601,78 @@
       ["side", "side_user", "along"].forEach(k => { if (source && source[k] !== undefined) e.source[k] = source[k]; if (target && target[k] !== undefined) e.target[k] = target[k]; }); });
     groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color", "label_pos", "label_at", "grow"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
     const nameOf = Object.fromEntries(nodes.map(n => [n.id, n.label]));
-    return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [],
+    // What a single script or manifest line does, for the box that a clicked code line lights up.
+    // First match wins; each pattern is tried against the trimmed line.
+    const LINE_NOTES = [
+      ["^#", "A comment: the file explains, in its own words, what the lines below it do."],
+      ["^(echo|step) ", "Prints a progress message while the script runs; it changes nothing."],
+      ["command -v ", "Checks that a tool the script needs is installed on this computer, and stops with a message if not."],
+      ["^\\d+\\. ", "Part of the file's opening description of what the program does, step by step."],
+      ["boto3\\.client", "Opens a connection to an AWS service (S3, SQS or Bedrock) with the pod's own temporary credentials."],
+      ["^command: \\[", "The program this container runs when it starts."],
+      ["^metadata: \\{name: keda-aws", "Names the TriggerAuthentication keda-aws, which the ScaledJob points to for its AWS login."],
+      ["QUEUE_ARN=", "Builds the queue's full AWS name (ARN), which the IAM policies below need."],
+      ["^allow\\(", "One permission of the teardown job's role: what it may delete when the safety timer fires."],
+      ["Effect.*Allow", "One statement of an IAM policy: the actions allowed and on which resources."],
+      ["--environment \"type=LINUX_CONTAINER", "The CodeBuild machine that builds the images: a large Linux build box, allowed to run Docker."],
+      ["for _ in range", "Tries a few times, because a pod may start a moment before its message is visible on the queue."],
+      ["^serviceAccountName:", "The pod runs under this service account. EKS Pod Identity links the account to an IAM role, so the pod gets that role's permissions without any stored key."],
+      ["^name: rl-trainer\\b", "Names the service account the pods run as. setup.sh links this name to the pods' IAM role with an EKS Pod Identity association."],
+      ["create-pod-identity-association", "Links a Kubernetes service account to an IAM role. From then on, any pod that runs under that account gets temporary credentials for the role from the Pod Identity agent."],
+      ["list-pod-identity-associations", "Checks whether the link between the service account and the IAM role already exists, so a second run of setup.sh does not create it twice."],
+      ["podIdentity:", "Tells KEDA to read the queue length with its own IAM role, through EKS Pod Identity, instead of a stored key."],
+      ["authenticationRef", "Points the ScaledJob at the TriggerAuthentication named here, which says how KEDA logs in to AWS to read the queue length."],
+      ["kind: TriggerAuthentication", "Starts the object that tells KEDA how to log in to AWS when it reads the queue."],
+      ["kind: ScaledJob", "Starts the KEDA object that turns waiting queue messages into Jobs: one trial pod per message."],
+      ["^- type: aws-sqs-queue", "The scaling trigger: KEDA watches an SQS queue and scales on its length."],
+      ["queueURL:.*queueLength", "Which queue KEDA watches, and that it starts one pod per waiting message (queueLength 1)."],
+      ["maxReplicaCount", "The most trial pods KEDA may run at the same time."],
+      ["pollingInterval", "How often KEDA checks the queue length, in seconds."],
+      ["apiVersion: keda\\.sh", "Marks the object as a KEDA object, so the KEDA operator acts on it."],
+      ["helm upgrade --install keda", "Installs KEDA into the cluster from its Helm chart, in its own namespace."],
+      ["rollout restart deploy/keda-operator", "Restarts KEDA so it picks up the Pod Identity link just created."],
+      ["runtimeClassName: isolated-sandbox", "Runs the pod in its own Nitro Sandbox: a small virtual machine with its own kernel, built into EKS Auto Mode."],
+      ["^runtimeClassName:", "Chooses the container runtime for the pod. isolated-sandbox gives each pod its own Nitro Sandbox virtual machine."],
+      ["^image: .*rl-canvas-gym", "The gym's image: the MCP server, the world generator and the incident specs. The machine pulls it from Amazon ECR."],
+      ["^image: .*rl-canvas-agent", "The agent harness image: the loop between the model and the gym's tools. Pulled from Amazon ECR."],
+      ["^image: .*rl-canvas-runner", "The runner image: it takes the work off the queue, grades the try and saves it. It is the only image with the answer key."],
+      ["^image:", "The container image this container starts from."],
+      ["^FROM ", "The base image the container image is built on."],
+      ["^- name: fetch", "The first init container: it takes one try off the queue and writes the task for the others."],
+      ["^- name: gym", "The gym, run as a sidecar: it stays up and serves the tools while the agent works."],
+      ["^- name: agent", "The agent harness: it runs the try against the model server and records every turn."],
+      ["^- name: verifier", "The main container: it grades the finished try and saves it to S3."],
+      ["^- name: sync", "The weight-sync sidecar next to vLLM: it loads each new LoRA adapter from S3."],
+      ["restartPolicy: Always", "Makes this init container a sidecar: it keeps running next to the others instead of finishing first."],
+      ["startupProbe", "Kubernetes waits until this check passes, here until the gym answers on its port, before starting the next container."],
+      ["activeDeadlineSeconds", "The time limit of one try: Kubernetes stops the pod after this many seconds."],
+      ["ttlSecondsAfterFinished", "Deletes the finished Job this many seconds later, so old tries do not pile up."],
+      ["backoffLimit: 0", "Never retries a failed pod: a failed try stays failed, so the score stays honest."],
+      ["nvidia\\.com/gpu", "The GPU request or the GPU taint. A pod that asks for nvidia.com/gpu lands only on a GPU machine, and only such pods may run there."],
+      ["instance-size", "Limits the GPU pool to the smallest machine sizes, so Auto Mode does not start a much dearer machine with the same GPU."],
+      ["instance-gpu-count", "Each machine in this pool has exactly this many GPUs."],
+      ["instance-family", "Which family of EC2 machines this pool or pod may use."],
+      ["kind: NodePool", "Starts a node pool: the rule for which machines Auto Mode may start for waiting pods."],
+      ["^nodeSelector:", "Which machines this pod may run on: Auto Mode machines, and for GPU pods the GPU family."],
+      ["kind: ResourceQuota|rl-canvas-quota", "The namespace's ceiling on GPUs and pods, so a mistake cannot start dozens of machines."],
+      ["^resources:|^requests\\.|cpu: \"", "The CPU and memory the container asks for. Kubernetes places the pod on a machine with that much free, and a Nitro Sandbox is sized from it."],
+      ["--max-model-len", "vLLM's settings: the longest conversation it accepts, tool calling, and loading LoRA adapters while it runs."],
+      ["--enable-lora|LLM_BASE_URL|vllm-agent\\b", "Where the agents send their model calls: the vLLM server, which serves the base model and the current LoRA adapter."],
+      ["vllm-agent-sync|8001|vllm_sync", "The weight-sync sidecar's address: the trainer calls it after each update so vLLM loads the new adapter."],
+      ["QUEUE_URL", "The queue's address, given to the container as an environment variable."],
+      ["sqs\\.(receive|delete|send)|send_message|receive_message|delete_message", "A call to the SQS queue: take one try, delete it once saved, or put new tries on it."],
+      ["create-queue", "Creates the SQS queue that holds one message per try."],
+      ["s3\\.|s3://|aws s3", "Reads from or writes to the S3 bucket: code, adapters, trials and results all live there."],
+      ["name: BUCKET|BUCKET=|BUCKET:|\"BUCKET\"|\\[\"BUCKET\"\\]", "The S3 bucket's name, given to the program as a setting or environment variable."],
+      ["create-bucket|put-bucket|put-public-access-block|head-bucket", "Creates the S3 bucket or sets it up (tags, no public access)."],
+      ["ecr ", "Creates or checks the image repositories in Amazon ECR."],
+      ["iam create-role|iam get-role", "Creates an IAM role, or checks that it exists."],
+      ["put-role-policy", "Writes what an IAM role is allowed to do."],
+      ["bedrock", "Calls a model on Amazon Bedrock, or allows the pods to: here the judge model that checks the rules."],
+      ["HF_TOKEN|HF_HOME", "The Hugging Face token for model downloads, or where downloaded models are kept."],
+      ["^name: rl-canvas-settings|rl-canvas-settings", "The settings ConfigMap: the bucket name, the Region and your settings, given to every container as environment variables."],
+    ];
+    return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [], line_notes: LINE_NOTES,
       legend: legend.map(x => ({ ...x, fromName: nameOf[x.from], toName: nameOf[x.to], color: colors[x.kind] || colors.data, pattern: PATTERN[x.kind] || "solid" })) };
   }
   // What to keep from the canvas after you arranged it.

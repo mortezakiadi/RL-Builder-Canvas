@@ -1,0 +1,9 @@
+{
+  "agentic_incident_rca": [
+    "The right steps cannot be written down. Each incident needs a different path: follow the dependencies down from the alerting service, check what changed, and tell the cause from its victims. Nobody can list that path in advance for every fault, so there are no example investigations to fine-tune on.",
+    "The answer can be checked. The incident is generated with a planted fault, so a grader knows the right service and cause and can score every investigation, without a person labelling anything.",
+    "A prompt is not enough for a small model. Without training, small models mostly blame the service that raised the alert, which only suffers from the fault (measured below).",
+    "A hand-written program only works when someone already knows every fault's signature. Real systems keep producing new kinds of failure; the agent has to learn how to investigate, which the held-out incidents with unseen fault and service pairs test.",
+    "A large hosted model can do it, but it is slow and costly to run on every alert. Training a 7B model to approach it is the reason to use RL here."
+  ]
+}

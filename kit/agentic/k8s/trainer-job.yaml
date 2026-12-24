@@ -37,6 +37,7 @@ spec:
             - {name: BUCKET, value: YOUR_BUCKET}
             - {name: QUEUE_URL, value: YOUR_QUEUE_URL}
             - {name: AWS_REGION, value: YOUR_REGION}
+            - {name: AWS_DEFAULT_REGION, value: YOUR_REGION}
             - {name: RLC_MAX_STEPS, value: "TRIAL_STEPS"}
             - {name: HF_HOME, value: /work/hf}
           resources: {limits: {nvidia.com/gpu: 1}, requests: {cpu: "2", memory: 14Gi}}

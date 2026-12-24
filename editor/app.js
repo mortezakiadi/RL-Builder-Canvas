@@ -1852,7 +1852,8 @@
   function infoLines(lines, fromId) {
     const inf = document.createElement("div"); inf.className = "node-info";
     const strip = (x) => String(x || "").replace(/^(Amazon|AWS) /, "").replace(/ (agent|queue)$/, "");
-    const names = design.nodes.filter(n => n.id !== fromId).flatMap(n => [...new Set([n.label, strip(n.label)])].filter(a => a && a.length >= 2).map(a => ({ a, id: n.id })))
+    const short = (x) => String(x || "").replace(/ \([^)]*\)$/, "").replace(/:.*$/, "");   // "grader (verifier)" also matches "grader"
+    const names = design.nodes.filter(n => n.id !== fromId).flatMap(n => [...new Set([n.label, strip(n.label), short(n.label), strip(short(n.label))])].filter(a => a && a.length >= 2).map(a => ({ a, id: n.id })))
       .sort((x, y) => y.a.length - x.a.length);
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     lines.forEach(l => {

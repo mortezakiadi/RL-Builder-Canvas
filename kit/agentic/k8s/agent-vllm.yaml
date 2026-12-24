@@ -30,7 +30,7 @@ spec:
         - name: sync
           image: YOUR_REGISTRY/rl-canvas-runner:v1
           command: ["python", "/app/vllm_sync.py"]
-          env: [{name: BUCKET, value: YOUR_BUCKET}, {name: AWS_REGION, value: YOUR_REGION}]
+          env: [{name: BUCKET, value: YOUR_BUCKET}, {name: AWS_REGION, value: YOUR_REGION}, {name: AWS_DEFAULT_REGION, value: YOUR_REGION}]
           ports: [{name: sync, containerPort: 8001}]
           resources: {requests: {cpu: 100m, memory: 128Mi}}
           volumeMounts: [{name: adapters, mountPath: /adapters}]

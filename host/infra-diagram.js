@@ -464,13 +464,17 @@
         const mid = `g-m-${p.id}-${k}`, mMembers = [];
         mpods.forEach(({ n }) => {
           const cons = n.containers && n.containers.length ? n.containers : [{ name: n.label, sub: n.sub }];
+          if (n.id === "keda") cons[0].code = [["agentic/k8s/trial-scaledjob.yaml", "what KEDA is told to do", "The ScaledJob tells KEDA: look at the SQS queue every 5 seconds and start one trial Job for each waiting message, at most the Sandbox Pool's limit at once. KEDA reads the queue length with its own IAM role (setup.sh makes it)."]];
           const ids = [];
           cons.forEach((c, ci) => {
             const cid = ci === 0 ? n.id : `${n.id}--c${ci}`;
             const info = ci === 0 ? [c.sub || n.sub, ...(n.heading ? [n.heading] : []), ...(n.inside || []).flatMap(it => typeof it === "string" ? ["• " + it] : ["• " + it.t, ...(it.note ? ["  → " + it.note] : [])]),
               "Pod spec:", ...podSpec(n).map(t => "  " + t), ...(n.placement || []).map(t => "placement: " + t), ...(n.mounts || []).map(t => "  " + t)] : [c.sub || ""];
             add(cid, ci === 0 ? (KIND_TYPE[n.kind] || "infra_job") : "infra_container", c.name, px + 34, cy + 36 + ci * CH, info);
-            if (ci) nodes[nodes.length - 1].code = codeFor(n.id, m.files);
+            // The files that make this container, each with what it does in plain words.
+            const own = (c.code || (ci === 0 ? n.code : null) || []).map(([f, part, explain]) => m.files[f] ? { file: f, part, explain, text: m.files[f] } : null).filter(Boolean);
+            if (own.length) nodes[nodes.length - 1].code = own;
+            else if (ci) nodes[nodes.length - 1].code = codeFor(n.id, m.files);
             ids.push(cid);
           });
           podGroups.push({ id: `g-pod-${n.id}`, label: `Pod: ${n.label}`, node_ids: ids, pad: 8, color: "#326ce5",

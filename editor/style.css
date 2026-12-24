@@ -343,7 +343,7 @@ html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(
 .edge-end { fill: #FF9900; stroke: #0b1220; stroke-width: 2; cursor: grab; }
 /* Infrastructure view (mode=layout) */
 .node-info { font-size: 11.5px; line-height: 1.5; border: 1px solid var(--border, #334155); border-radius: 8px; padding: 6px 8px; margin: 8px 0 12px; }
-.node-info .muted { opacity: .75; }
+.node-info .muted { color: #cbd5e1; opacity: 1; padding-left: 10px; }
 body.layout-mode #show-palette { display: none; }
 body.layout-mode .port { display: none; }
 .code-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11.5px; margin: 8px 0 4px; }
@@ -374,5 +374,5 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .edge-badge-txt { font-size: 10px; font-weight: 700; pointer-events: none; }
 /* A selected part always shows it: orange border and a soft glow, in every look and over any colour the user set. */
 #scene .node.selected rect.body { stroke: var(--accent) !important; stroke-width: 3 !important; filter: drop-shadow(0 0 6px rgba(255, 153, 0, .55)); }
-.node-info .info-link { cursor: pointer; text-decoration: underline dotted rgba(148,163,184,.7); text-underline-offset: 3px; }
+.node-info .info-link { cursor: pointer; color: #7dd3fc; text-decoration: underline dotted rgba(125,211,252,.8); text-underline-offset: 3px; }
 .node-info .info-link:hover { color: var(--accent); }

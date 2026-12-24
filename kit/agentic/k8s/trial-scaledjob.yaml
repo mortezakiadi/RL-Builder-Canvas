@@ -29,7 +29,7 @@ spec:
           - name: fetch
             image: YOUR_REGISTRY/rl-canvas-runner:v1
             command: ["python", "/app/fetch.py"]
-            env: [{name: QUEUE_URL, value: YOUR_QUEUE_URL}, {name: AWS_REGION, value: YOUR_REGION}]
+            env: [{name: QUEUE_URL, value: YOUR_QUEUE_URL}, {name: AWS_REGION, value: YOUR_REGION}, {name: AWS_DEFAULT_REGION, value: YOUR_REGION}]
             volumeMounts: [{name: logs, mountPath: /logs}]
             resources: {requests: {cpu: 50m, memory: 64Mi}}
           - name: gym
@@ -50,7 +50,7 @@ spec:
           - name: verifier
             image: YOUR_REGISTRY/rl-canvas-runner:v1
             command: ["python", "/app/verify.py"]
-            env: [{name: BUCKET, value: YOUR_BUCKET}, {name: QUEUE_URL, value: YOUR_QUEUE_URL}, {name: AWS_REGION, value: YOUR_REGION}]
+            env: [{name: BUCKET, value: YOUR_BUCKET}, {name: QUEUE_URL, value: YOUR_QUEUE_URL}, {name: AWS_REGION, value: YOUR_REGION}, {name: AWS_DEFAULT_REGION, value: YOUR_REGION}]
             volumeMounts: [{name: logs, mountPath: /logs}]
             resources: {requests: {cpu: 50m, memory: 64Mi}}
         volumes: [{name: logs, emptyDir: {}}]

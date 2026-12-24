@@ -51,6 +51,36 @@
     scenarios = sc; paths = gp; wizard = wz;
     // The agentic RL kit files the deployment kit copies for designs with a Runner (Harbor).
     try { cat.agentKit = await get("agentic_kit.json"); } catch (e) { cat.agentKit = null; }
+    // Seed datasets and the gyms the deployment kit can run (seed-data/catalog.json).
+    try { const sd = await fetch("seed-data/catalog.json", { cache: "no-store" }).then(r => r.json()); cat.seeds = sd.datasets || []; cat.seedGyms = sd.gyms || {}; }
+    catch (e) { cat.seeds = []; cat.seedGyms = {}; }
+  }
+  // ------------------------------------------------------------ seed datasets
+  const seedById = (id) => (cat.seeds || []).find(d => d.id === id);
+  const ROLE_SAY = { train: "training data", heldout: "a test set: never train on it", redteam: "red-teaming data", gym: "a gym" };
+  const seedRows = {};   // sample rows already read, by dataset id
+  async function seedSample(sd) {
+    if (!sd.sample) return [];
+    if (!seedRows[sd.id]) seedRows[sd.id] = await fetch("seed-data/" + sd.sample).then(r => r.text()).then(t => t.split("\n").filter(l => l.trim()).map(l => JSON.parse(l)));
+    return seedRows[sd.id];
+  }
+  // The dataset's card as plain text, for the tutor.
+  function seedCardText(sd) {
+    return [`Dataset "${sd.title}" (${sd.hf || sd.repo || sd.id}${sd.config ? `, config ${sd.config}` : ""}${sd.split ? `, split ${sd.split}` : ""}).`,
+      `Role: ${ROLE_SAY[sd.role] || sd.role}. License: ${sd.license}.${sd.rows_total ? ` Rows in this split: ${sd.rows_total}.` : ""}`,
+      `What it is: ${sd.what}`, `Why use it: ${sd.why}`,
+      sd.columns ? "Columns: " + Object.entries(sd.columns).map(([k, v]) => `${k} = ${v}`).join("; ") + "." : "",
+      sd.caution ? `Caution: ${sd.caution}` : "", sd.no_copy_reason ? `No rows are kept in the repo: ${sd.no_copy_reason}` : "",
+      `It fits these canvas parts: ${(sd.icons || []).join(", ")}; picked for: ${(sd.boost || []).join(", ")}.`].filter(Boolean).join("\n");
+  }
+  const clipRow = (r, n) => { const t = JSON.stringify(r); return t.length > n ? t.slice(0, n) + "…" : t; };
+  async function askSeed(sd, partId, row) {
+    const rows = row ? [row] : (await seedSample(sd)).slice(0, 3);
+    const part = partId && cat.components[partId] ? cat.components[partId].display_name : "";
+    const q = row ? `Explain this row of ${sd.title}: what each field means and how ${part || "the pipeline"} would use it.`
+      : `Teach me the dataset ${sd.title}${part ? ` for the ${part} part` : ""}: what a row looks like, how the training reads it, and what to watch out for.`;
+    const ref = seedCardText(sd) + (rows.length ? `\nSample rows from the repo copy:\n${rows.map(r => clipRow(r, 1500)).join("\n")}` : "");
+    openChat(true); sendChat(q, ref);
   }
 
   // ------------------------------------------------------------ editor bridge
@@ -104,6 +134,8 @@
         break;
       }
       case "request_teach": showLesson(m.type_id); break;
+      case "seed_view": { const sd = seedById(m.id); if (sd) openDataViewer({ part: sd.title, path: sd.hf || sd.repo || sd.id, seed: sd }, ""); break; }
+      case "seed_ask": { const sd = seedById(m.id); if (sd) askSeed(sd, m.part); break; }
       case "guide_done":
         if (m.demo && demoScenario) {
           // Redraw the finished pipeline in its clean, boxed pattern layout.
@@ -817,28 +849,48 @@
     const full = (v) => isChat(v) ? `<div class="dv-chat">${v.map(x => `<div class="dv-msg ${esc(x.role)}"><div class="dv-role">${esc(x.role)}</div><div class="dv-text">${esc(String(x.content))}</div></div>`).join("")}</div>`
       : Array.isArray(v) ? `<ol class="dv-list">${v.map(x => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x, null, 1))}</li>`).join("")}</ol>`
       : typeof v === "object" && v ? `<pre class="dv-pre">${esc(JSON.stringify(v, null, 2))}</pre>` : `<div class="dv-text">${esc(String(v))}</div>`;
+    const sd = ds.seed;
     const load = async () => {
       el.innerHTML = `<div class="dv-card"><div class="dv-head"><b>${esc(ds.part)}</b> <span class="dim">${esc(ds.path)}</span><button class="x" id="dv-x">×</button></div><p class="dim" style="padding:16px">Loading…</p></div>`;
       $("dv-x").onclick = close;
+      if (sd) {   // a seed dataset: its sample file in this repo, read in the browser
+        try {
+          const all = await seedSample(sd), hit = q ? all.filter(r => JSON.stringify(r).toLowerCase().includes(q.toLowerCase())) : all;
+          data = { source: "seed", path: ds.path, total: all.length, matched: hit.length, offset: page * PER, rows: hit.slice(page * PER, page * PER + PER) };
+        } catch (e) { data = { error: e.message }; }
+        return draw();
+      }
       try { data = await api("/api/data/preview", { method: "POST", body: JSON.stringify({ folder, path: ds.path, offset: page * PER, limit: PER, q }) }); }
       catch (e) { data = { error: e.message }; }
       draw();
     };
+    // The dataset's card: what it is, its license and role, what each column means, how to get it all.
+    const cardHtml = () => !sd ? '<p class="dim">Click a row to read it in full. Chat messages are shown as a conversation.</p>' : `
+      <div class="dv-seed"><span class="dv-role ${esc(sd.role)}">${esc(ROLE_SAY[sd.role] || sd.role)}</span> <span class="dim">${esc(sd.license)}${sd.rows_total ? " · " + Number(sd.rows_total).toLocaleString() + " rows in the full split" : ""}</span>
+      <p>${esc(sd.what)}</p><p>${esc(sd.why)}</p>
+      ${sd.caution ? `<p class="warnline">${esc(sd.caution)}</p>` : ""}
+      ${sd.columns ? `<div class="dv-key">Columns</div><ul>${Object.entries(sd.columns).map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>` : ""}
+      ${sd.sample ? `<p class="dim">This window shows ${sd.sample_rows} rows copied on ${esc(sd.sample_taken)} from four places in the split${sd.trimmed_at ? `; text longer than ${sd.trimmed_at} characters is cut` : ""}. Click a row to read it in full.</p>` : `<p class="dim">${esc(sd.no_copy_reason || "")}</p>`}
+      <p class="dim">${sd.kind === "gym" ? `Source: ${esc(sd.repo)}. Set the Gym part's name to ${esc(sd.id)} and Deploy builds its containers.` : `Full dataset: ${sd.hf ? `huggingface.co/datasets/${esc(sd.hf)}` : esc(sd.repo || "")}, revision ${esc(String(sd.revision || "").slice(0, 10))}. In the repo folder: python3 seed-data/download.py ${esc(sd.id)}`}</p>
+      <button class="primary" id="dv-ask">Ask the tutor about this dataset</button></div>`;
     const draw = () => {
       if (data.error) { el.querySelector(".dv-card").innerHTML += `<p class="warnline" style="margin:16px">${esc(data.error)}</p>`; return; }
       const cols = [...new Set(data.rows.flatMap(r => Object.keys(r)))];
       const shown = cols.filter(c => !hidden.has(c));
       const total = q ? data.matched : data.total;
       el.innerHTML = `<div class="dv-card">
-        <div class="dv-head"><b>${esc(ds.part)}</b> <span class="dim">${esc(data.source === "hub" ? "Hugging Face Hub: " + ds.path : data.path)} · ${total} rows${q ? " match" : ""}</span>
+        <div class="dv-head"><b>${esc(ds.part)}</b> <span class="dim">${esc(data.source === "hub" ? "Hugging Face Hub: " + ds.path : data.source === "seed" ? "Sample kept in this repo, from " + ds.path : data.path)} · ${total} rows${q ? " match" : ""}</span>
           <input id="dv-q" placeholder="Search the rows" value="${esc(q)}"><button class="x" id="dv-x" title="Close">×</button></div>
         <div class="dv-cols">Columns: ${cols.map(c => `<label><input type="checkbox" data-col="${esc(c)}" ${hidden.has(c) ? "" : "checked"}> ${esc(c)}</label>`).join("")}</div>
         <div class="dv-body"><div class="dv-table"><table><thead><tr><th>#</th>${shown.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
           <tbody>${data.rows.map((r, k) => `<tr data-row="${k}" class="${picked === k ? "on" : ""}"><td>${data.offset + k + 1}</td>${shown.map(c => `<td><div class="clip">${r[c] === undefined ? "" : cell(r[c])}</div></td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <div class="dv-detail">${picked == null ? '<p class="dim">Click a row to read it in full. Chat messages are shown as a conversation.</p>'
-            : Object.entries(data.rows[picked]).map(([k, v]) => `<div class="dv-field"><div class="dv-key">${esc(k)}</div>${full(v)}</div>`).join("")}</div></div>
+          <div class="dv-detail">${picked == null ? cardHtml()
+            : (sd ? '<button id="dv-ask-row">Ask the tutor about this row</button> <button id="dv-card">Back to the dataset</button>' : "") + Object.entries(data.rows[picked]).map(([k, v]) => `<div class="dv-field"><div class="dv-key">${esc(k)}${sd && sd.columns && sd.columns[k] ? ` <span class="dim">· ${esc(sd.columns[k])}</span>` : ""}</div>${full(v)}</div>`).join("")}</div></div>
         <div class="dv-foot"><button id="dv-prev" ${page ? "" : "disabled"}>‹ Previous</button><span>Rows ${data.offset + 1}–${data.offset + data.rows.length} of ${total}</span><button id="dv-next" ${data.offset + data.rows.length < total ? "" : "disabled"}>Next ›</button></div></div>`;
       $("dv-x").onclick = close;
+      if ($("dv-ask")) $("dv-ask").onclick = () => { close(); askSeed(sd); };
+      if ($("dv-ask-row")) $("dv-ask-row").onclick = () => { close(); askSeed(sd, null, data.rows[picked]); };
+      if ($("dv-card")) $("dv-card").onclick = () => { picked = null; draw(); };
       $("dv-q").onkeydown = (e) => { if (e.key === "Enter") { q = e.target.value.trim(); page = 0; picked = null; load(); } };
       el.querySelectorAll("[data-col]").forEach(c => c.onchange = () => { c.checked ? hidden.delete(c.dataset.col) : hidden.add(c.dataset.col); draw(); });
       el.querySelectorAll("[data-row]").forEach(r => r.onclick = () => { picked = Number(r.dataset.row); draw(); });
@@ -889,7 +941,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=86";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=91";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1066,7 +1118,7 @@
     const follow = todo.find(a => a.type === "ask" && a.text);
     if (follow) sendChat(follow.text);
   }
-  async function sendChat(text) {
+  async function sendChat(text, extraRef) {
     if (chatBusy) return;
     let st;
     try { st = await api("api/status"); } catch (e) { st = null; }
@@ -1077,7 +1129,7 @@
     $("ch-model").textContent = st.chat.model.replace(/^us\.anthropic\./, "");
     const g = await freshGraph();
     const found = RLAssistant.ask(text, concepts, cat).concepts.slice(0, 2);
-    const ref = found.map(c => `Prepared lesson "${c.title}" (concept ${c.id}): ${c.answer}${c.example ? " Example: " + c.example : ""}`).join("\n");
+    const ref = [extraRef, ...found.map(c => `Prepared lesson "${c.title}" (concept ${c.id}): ${c.answer}${c.example ? " Example: " + c.example : ""}`)].filter(Boolean).join("\n");
     chatLog.push({ role: "user", shown: text, links: found.map(c => ({ id: c.id, title: c.title })),
       text: `${text}\n\n[${RLChat.snapshot(g, cat, RLAssistant)}]${ref ? `\n[Reference you may draw on, explain it in your own words and chat:\n${ref}]` : ""}` });
     chatBusy = true; drawChat();
@@ -1089,7 +1141,9 @@
     chatBusy = false; saveChat(); drawChat();
   }
   let _catText = null;
-  const chatCatalog = () => (_catText ||= RLChat.catalogText(cat, scenarios, concepts));
+  const chatCatalog = () => (_catText ||= RLChat.catalogText(cat, scenarios, concepts)
+    + "\n\n### Seed datasets (real public datasets; suggest them by title when a data part needs one; a test set is never trained on)\n"
+    + (cat.seeds || []).map(d => `- ${d.title} (${d.hf || d.repo}; ${d.role}; ${d.license}): fits ${(d.icons || []).join("|")}. ${d.why}`).join("\n"));
   function openChat(on) {
     const c = $("chat"); c.hidden = on === false ? true : (on === true ? false : !c.hidden);
     document.body.classList.toggle("chat-open", !c.hidden);

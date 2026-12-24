@@ -194,6 +194,8 @@
       catalog.allow = comp.allow || {}; catalog.flow = comp.flow || {};
       catalog.composites = comps || {}; catalog.containers = cont || {};
       catalog.examples = examples || {};
+      // Seed datasets: public datasets this canvas can show, explain and suggest (seed-data/catalog.json).
+      catalog.seeds = LAYOUT ? [] : await fetch("../seed-data/catalog.json", opts).then(r => r.ok ? r.json() : null).then(j => (j && j.datasets) || []).catch(() => []);
       if (LAYOUT) { catalog.composites = {}; catalog.containers = {}; catalog.groups = []; catalog.allow = { infra: ["infra"] }; catalog.flow = { "infra->infra": "data" }; }
       buildPalette();
       wireToolbar();
@@ -344,6 +346,8 @@
   function render() {
     const before = JSON.stringify([...cardHeights]);
     handlesLayer.innerHTML = ""; chipsLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows();
+    const tagBtn = document.querySelector('#toolbar [data-act="tag-all"]');
+    if (tagBtn) tagBtn.textContent = design.edges.length && design.edges.every(e => e.tagged) ? "Untag all lines" : "Tag all lines";
     // A part changed height in this pass: draw once more so the box around it and the lines fit it.
     if (JSON.stringify([...cardHeights]) !== before && !render.again) { render.again = true; try { render(); } finally { render.again = false; } }
   }
@@ -676,9 +680,13 @@
       // label (honor per-node font size from the properties panel)
       const lbl = node.label || ct.display_name;
       const lblX = (diagramLook && !LAYOUT && ct.id !== "residual_connection") ? 28 : 38;
-      const lblEl = text(lblX, H / 2 + 4, fit(lbl, 18), "label");
+      const lblEl = text(lblX, node.kind_label ? H / 2 - 2 : H / 2 + 4, fit(lbl, 18), "label");
       if (node.text_style && node.text_style.size) lblEl.style.fontSize = node.text_style.size + "px";
       g.appendChild(lblEl);
+      // A small caption naming what the part is, e.g. "Secret" or "ConfigMap" in the Infrastructure view.
+      if (node.kind_label) g.appendChild(text(lblX, H / 2 + 12, node.kind_label, "kind-label"));
+      { const tt = document.createElementNS(svg.namespaceURI, "title");
+        tt.textContent = [lbl + (node.kind_label ? ` (${node.kind_label})` : ""), ...(node.info || []).slice(0, 1)].join(": "); g.appendChild(tt); }
       if (mult > 1) {
         const b = document.createElementNS(svg.namespaceURI, "circle");
         b.setAttribute("cx", NODE_W - 2); b.setAttribute("cy", 2); b.setAttribute("r", 12); b.setAttribute("class", "mult-badge");
@@ -1131,14 +1139,17 @@
     stub(c2.x - tx * TAG_R, c2.y - ty * TAG_R, b.x, b.y, true);
     let timer = null, shown = null;
     const hide = () => { clearTimeout(timer); timer = null; if (shown) { shown.remove(); shown = null; } };
+    // The hidden part of the line runs from the start circle to the end circle, so the shown line
+    // joins the two numbers. It draws itself in from the start, then keeps flowing towards the end.
+    const mid = routePath({ x: c1.x, y: c1.y, side: a.side }, { x: c2.x, y: c2.y, side: b.side }, "orthogonal", null, a.side);
     const reveal = () => {
       hide();
-      shown = document.createElementNS(NS, "path"); shown.setAttribute("d", d); shown.setAttribute("class", "edge tag-reveal");
-      shown.style.stroke = col; shown.style.strokeWidth = path.style.strokeWidth || "2"; shown.style.markerEnd = path.style.markerEnd;
+      shown = document.createElementNS(NS, "path"); shown.setAttribute("d", mid); shown.setAttribute("class", "tag-reveal");
+      shown.style.stroke = col; shown.style.strokeWidth = String(Number(path.style.strokeWidth || 2) + 0.5);
       edgesLayer.appendChild(shown);
-      const L = shown.getTotalLength(); shown.style.strokeDasharray = `${L}`; shown.style.strokeDashoffset = `${L}`;
-      shown.getBoundingClientRect();   // start the drawing animation from the source end
-      shown.style.transition = "stroke-dashoffset 0.6s ease-out"; shown.style.strokeDashoffset = "0";
+      const L = shown.getTotalLength();
+      shown.animate([{ strokeDasharray: `${L} ${L}`, strokeDashoffset: L }, { strokeDasharray: `${L} ${L}`, strokeDashoffset: 0 }], { duration: 700, easing: "ease-out" })
+        .onfinish = () => { if (shown) shown.classList.add("flowing-tag"); };
     };
     [c1, c2].forEach(c => {
       const g = document.createElementNS(NS, "g"); g.setAttribute("class", "tag-dot" + (sel ? " selected" : "")); g.dataset.edge = e.id;
@@ -2066,6 +2077,7 @@
     if (node.container && node.container.rl) renderBoxProps(body, node);
     if (runResults[node.id]) renderResults(body, runResults[node.id]);
     if (ct.params && ct.params.length) renderParams(body, node, ct);
+    renderSeeds(body, node);
     const need = missingRequired(node);
     if (need.length) {
       const w = document.createElement("div"); w.className = "need-box";
@@ -2306,6 +2318,13 @@
   function renderEdgeProps(body, e) {
     if (!e) { body.innerHTML = ""; return; }
     body.innerHTML = ""; e.style = e.style || { ...FLOW_STYLE[e.flow_type || "data"], weight: 2 };
+    // What the line means, in words: its two ends, its description and where it is made.
+    if (e.title || e.note || e.why) {
+      const box = document.createElement("div"); box.className = "node-info";
+      box.innerHTML = `<div><b>${escapeHtml(nodeName(e.source.node))} → ${escapeHtml(nodeName(e.target.node))}</b></div>`
+        + (e.title ? `<div>${escapeHtml(e.title)}</div>` : "") + (e.why ? `<div style="margin-top:4px"><b>Why:</b> ${escapeHtml(e.why)}</div>` : "") + (e.note ? `<div class="muted" style="margin-top:4px">${escapeHtml(e.note)}</div>` : "");
+      body.appendChild(box);
+    }
     {
       const tb = document.createElement("button"); tb.className = "tb" + (e.tagged ? "" : " primary"); tb.style = "width:100%;margin-bottom:6px";
       tb.textContent = e.tagged ? "Show as a full line again" : "Tag line (cut it into two numbered ends)";
@@ -2348,6 +2367,62 @@
     hint.style = "font-size:11px;margin-top:8px";
     hint.textContent = "Tip: double-click the line to add a break point anywhere; drag a dot to move it; double-click a dot to remove it.";
     body.appendChild(hint);
+  }
+  // ---- seed datasets: real public datasets that fit this part, ranked by what is on the canvas ----
+  // A dataset scores 1 for fitting this part, plus 3 for each part on the canvas it was picked for
+  // (GRPO trainer, answer checker, safety evaluation...). Test sets are never offered on a part
+  // that trains, so they cannot leak into training.
+  const TRAINING_DATA = new Set(["prompt_dataset", "sft_dataset", "preference_dataset", "binary_feedback_dataset"]);
+  const ROLE_TEXT = { train: "training", heldout: "test set · never train", redteam: "red-teaming", gym: "gym" };
+  function seedValueKey(node) {
+    const ct = comp(node.type_id) || {};
+    return ["dataset", "source", "name"].find(k => (ct.params || []).some(p => p.key === k));
+  }
+  function seedValue(sd, key) { return key === "name" && sd.kind === "gym" ? sd.id : (sd.hf || sd.repo || sd.id); }
+  function rankSeeds(node) {
+    const present = new Map(); design.nodes.forEach(n => { if (n.id !== node.id) present.set(n.type_id, n); });
+    return (catalog.seeds || []).filter(sd => (sd.icons || []).includes(node.type_id) && !(sd.role === "heldout" && TRAINING_DATA.has(node.type_id)))
+      .map((sd, i) => {
+        const fits = (sd.boost || []).filter(t => present.has(t));
+        return { sd, i, fits, score: 1 + 3 * fits.length + (sd.sample ? 0.5 : 0) };
+      }).sort((a, b) => b.score - a.score || a.i - b.i);
+  }
+  function renderSeeds(body, node) {
+    const ranked = rankSeeds(node); if (!ranked.length) return;
+    const key = seedValueKey(node), cur = key ? String((node.params || {})[key] || "") : "";
+    body.appendChild(sectionLabel("Seed datasets for this part"));
+    const hint = document.createElement("p"); hint.className = "muted"; hint.style = "font-size:11px;margin:0 0 6px";
+    hint.textContent = "Real public datasets, best fit first for what is on your canvas. Rows shows a sample kept in this repo; Use it puts the dataset in this part; Ask opens the tutor on it.";
+    body.appendChild(hint);
+    const list = document.createElement("div"); list.className = "seed-list";
+    let showAll = false;
+    const draw = () => {
+      list.innerHTML = "";
+      (showAll ? ranked : ranked.slice(0, 5)).forEach(({ sd, fits }) => {
+        const inUse = key && cur && (cur === seedValue(sd, key) || cur === sd.hf);
+        const row = document.createElement("div"); row.className = "seed-row" + (inUse ? " in-use" : "");
+        const why = fits.length ? `Fits the ${fits.slice(0, 2).map(t => comp(t) ? comp(t).display_name : t).join(" and ")} on your canvas.` : "";
+        const size = sd.rows_total ? `${Number(sd.rows_total).toLocaleString()} rows` : sd.kind === "gym" ? "runs in containers" : "";
+        row.innerHTML = `<div class="seed-top"><b>${escapeHtml(sd.title)}</b>${inUse ? '<span class="seed-tag use">in use</span>' : ""}</div>
+          <div class="seed-meta"><span class="seed-tag ${escapeHtml(sd.role)}">${escapeHtml(ROLE_TEXT[sd.role] || sd.role)}</span> ${escapeHtml(sd.license || "")}${size ? " · " + escapeHtml(size) : ""}</div>
+          <div class="seed-what">${escapeHtml(sd.what || "")}${why ? ` <span class="seed-why">${escapeHtml(why)}</span>` : ""}</div>`;
+        const acts = document.createElement("div"); acts.className = "seed-acts";
+        const btn = (label, title, fn) => { const b = document.createElement("button"); b.className = "tb"; b.textContent = label; b.title = title; b.onclick = fn; acts.appendChild(b); };
+        btn(sd.sample ? `Rows (${sd.sample_rows})` : "About", sd.sample ? "Look at the sample rows and what each column means" : (sd.no_copy_reason || "What this dataset is"), () => post({ type: "seed_view", id: sd.id }));
+        if (key && !readonly && !inUse) btn("Use it", `Set ${((comp(node.type_id).params || []).find(p => p.key === key) || {}).label || key} to ${seedValue(sd, key)}`, () => {
+          node.params = node.params || {}; node.params[key] = seedValue(sd, key);
+          render(); renderProps(); emitChange(); toast(`${nodeName(node.id)} now uses ${sd.title}.`, "ok");
+        });
+        btn("Ask", "Ask the tutor to explain this dataset with its rows", () => post({ type: "seed_ask", id: sd.id, part: node.type_id }));
+        row.appendChild(acts); list.appendChild(row);
+      });
+      if (ranked.length > 5) {
+        const more = document.createElement("button"); more.className = "tb"; more.style = "width:100%";
+        more.textContent = showAll ? "Show fewer" : `Show all ${ranked.length}`; more.onclick = () => { showAll = !showAll; draw(); };
+        list.appendChild(more);
+      }
+    };
+    draw(); body.appendChild(list);
   }
   // "Data example": show how data changes as it passes through this component.
   function renderDataExample(body, typeId) {
@@ -2399,6 +2474,12 @@
         else if (act === "validate") post({ type: "request_validate", design_id: design.design_id, graph: serialize() });
         else if (act === "explain") { toast("Reviewing your design…", "ok"); post({ type: "request_explain", design_id: design.design_id, graph: serialize() }); }
         else if (act === "autolayout") { if (LAYOUT) post({ type: "auto_layout" }); else autoLayout(); }
+        else if (act === "tag-all") {
+          const all = design.edges.length && design.edges.every(e => e.tagged);
+          design.edges.forEach(e => { if (all) delete e.tagged; else e.tagged = true; });
+          render(); renderProps(); emitChange();
+          toast(all ? "Every line is drawn in full again." : `Tagged ${design.edges.length} lines. Hover a number for a second to see its line; select a line to draw it in full.`, "ok");
+        }
         else if (act === "undo") undo();
         else if (act === "redo") redo();
         else if (act === "group") makeGroup();
@@ -3104,7 +3185,12 @@
     if (!el) { el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el); }
     el.hidden = !highlight;
     if (highlight) {
-      const notes = (highlight.notes || []).filter(Boolean), st = highlight.story;
+      let notes = (highlight.notes || []).filter(Boolean); const st = highlight.story;
+      // One line lit up: say why it exists (the design reason) and where it is made.
+      if (!notes.length && highlight.edgeIds && highlight.edgeIds.size === 1) {
+        const ed = design.edges.find(x => highlight.edgeIds.has(x.id));
+        if (ed) notes = [ed.why ? "Why: " + ed.why : "", ed.note || ""].filter(Boolean);
+      }
       el.innerHTML = st && st.steps.length
         ? `<div><b>${escapeHtml(st.title)}</b><ol class="hl-notes">${st.steps.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ol><div class="hl-src">The orange lines on the canvas show this path. You clicked: “${escapeHtml(highlight.label)}”</div></div> <button class="tb" id="hl-stop">Stop</button>`
         : `<div><b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
@@ -3114,7 +3200,7 @@
   function setupLayoutMode() {
     document.body.classList.add("layout-mode");
     togglePanel("palette", false); $("show-palette").hidden = true;
-    const keep = new Set(["undo", "redo", "autolayout", "diagram-look", "zoom-out", "zoom-in", "fit"]);
+    const keep = new Set(["undo", "redo", "autolayout", "diagram-look", "tag-all", "zoom-out", "zoom-in", "fit"]);
     document.querySelectorAll("#toolbar .tb[data-act]").forEach(b => { if (!keep.has(b.dataset.act)) b.hidden = true; });
     const obj = $("objective"); if (obj) obj.hidden = true;
     const tb = $("toolbar");

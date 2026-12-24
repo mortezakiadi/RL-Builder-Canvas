@@ -388,4 +388,21 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .tag-dot circle { fill: #0b1220; stroke: #ffffff; stroke-width: 1.5; }
 .tag-dot.selected circle { stroke: var(--accent); stroke-width: 2.5; }
 .tag-num { fill: #ffffff; font-size: 10px; font-weight: 700; pointer-events: none; }
-.tag-reveal { fill: none; pointer-events: none; }
+.tag-reveal { fill: none; pointer-events: none; filter: drop-shadow(0 0 3px rgba(59,130,246,.6)); }
+.tag-reveal.flowing-tag { stroke-dasharray: 10 7; animation: rlc-flow .7s linear infinite; }
+
+/* Seed datasets in Properties */
+.seed-list { display: flex; flex-direction: column; gap: 6px; }
+.seed-row { border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; background: rgba(10,14,26,.5); font-size: 11.5px; line-height: 1.4; }
+.seed-row.in-use { border-color: #22c55e; }
+.seed-top { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.seed-meta { color: var(--text-secondary); margin: 2px 0 3px; }
+.seed-what { color: var(--text-secondary); }
+.seed-why { color: #fbbf24; }
+.seed-tag { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 10px; font-weight: 600; background: #334155; color: #e2e8f0; }
+.seed-tag.train { background: #14532d; color: #bbf7d0; } .seed-tag.heldout { background: #7c2d12; color: #fed7aa; }
+.seed-tag.redteam { background: #7f1d1d; color: #fecaca; } .seed-tag.gym { background: #1e3a8a; color: #bfdbfe; } .seed-tag.use { background: #22c55e; color: #052e16; }
+.seed-acts { display: flex; gap: 4px; margin-top: 5px; } .seed-acts .tb { padding: 2px 8px; font-size: 11px; }
+
+/* the kind of a part, under its name (Infrastructure view) */
+.kind-label { font-size: 9.5px; fill: #64748b; font-weight: 600; letter-spacing: .02em; pointer-events: none; }

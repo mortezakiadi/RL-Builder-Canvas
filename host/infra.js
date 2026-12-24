@@ -240,7 +240,7 @@
     files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
-    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox"), agentic: nodes.some(n => n.id === "sandboxes") });
+    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox"), agentic: nodes.some(n => n.id === "sandboxes"), cluster: ((settings || {}).project || {}).cluster || "rl-canvas" });
     files["k8s/Dockerfile"] = dockerfile();
     if (agentic) {
       // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.
@@ -344,8 +344,9 @@
   }
   // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.
   function diagramObjects(nodes, pools, recipe, o) {
+    const role = `rl-canvas-pods-${o.cluster || "rl-canvas"}`;   // the IAM role setup.sh creates for the pods
     const aws = [{ id: "s3", icon: "aws/Arch_Amazon-Simple-Storage-Service_48.svg", label: "Amazon S3", sub: "YOUR_BUCKET: data, checkpoints" },
-      { id: "iam", icon: "aws/Res_AWS-Identity-Access-Management_Role_48.svg", label: "IAM role", sub: recipe.bedrock ? "S3 bucket + Bedrock invoke, for the pods" : "S3 bucket read/write, for the pods" },
+      { id: "iam", icon: "aws/Res_AWS-Identity-Access-Management_Role_48.svg", label: "IAM role", sub: `${role}: ${recipe.bedrock ? "S3 bucket + Bedrock invoke, for the pods" : "S3 bucket read/write, for the pods"}` },
       { id: "ecr", icon: "aws/Arch_Amazon-Elastic-Container-Registry_48.svg", label: "Amazon ECR", sub: "trainer image, built by CodeBuild" }];
     const external = [];
     if (o.usesHub) external.push({ id: "hub", label: "Hugging Face Hub", sub: "base models, datasets", mono: "HF" });
@@ -360,7 +361,7 @@
       addons.push({ id: "keda", label: "KEDA", sub: "scales the agent sandboxes on queue length", mono: "KEDA" });
       aws.push({ id: "sqs", label: "Amazon SQS queue", sub: "rl-canvas-trials: one message per try", mono: "SQS" });
     }
-    const config = [{ id: "sa", icon: "k8s/sa.svg", label: "rl-trainer", sub: "ServiceAccount" },
+    const config = [{ id: "sa", icon: "k8s/sa.svg", label: "rl-trainer", sub: `ServiceAccount: every pod of the run runs as it; linked to the IAM role ${role}` },
       { id: "secret", icon: "k8s/secret.svg", label: "rl-canvas-tokens", sub: "Secret: HF_TOKEN" },
       { id: "cm", icon: "k8s/cm.svg", label: "rl-canvas-script", sub: "ConfigMap: train_trl.py" },
       { id: "pvc", icon: "k8s/cm.svg", label: "rl-canvas-settings", sub: "ConfigMap: bucket, region, code version, your settings" },
@@ -372,17 +373,30 @@
     // How a pod gets AWS permissions: its service account is linked to the IAM role, the Pod Identity
     // agent on its machine hands it temporary credentials for that role, and the role allows each service.
     const infraLinks = [
-      { from: "sa", to: "podid", label: "Pod Identity association: this name is linked to the IAM role", kind: "security" },
-      { from: "podid", to: "iam", label: "hands the pod temporary credentials for this role", kind: "security" },
-      { from: "iam", to: "s3", label: "allows read/write", kind: "security" },
-      ...(o.agentic ? [{ from: "iam", to: "sqs", label: "allows taking and deleting messages", kind: "security" }] : []),
-      ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "allows calling the model", kind: "security" }] : []),
-      { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control" },
-      { from: "ecr", to: "pools", label: "image pull", kind: "data" },
-      { from: "cm", to: "workloads", label: "mounted at /app", kind: "config" },
-      { from: "secret", to: "workloads", label: "env HF_TOKEN", kind: "security" },
-      { from: "pvc", to: "workloads", label: "environment variables", kind: "config" },
-      { from: "s3", to: "workloads", label: "code, data, models in; results out", kind: "data" },
+      { from: "sa", to: "podid", label: `Pod Identity association: the ServiceAccount rl-trainer (namespace ${NS}) is linked to the IAM role ${role}`, kind: "security",
+        why: "The pods must read and write S3 (and the queue or Bedrock when the design uses them) without an access key stored in the cluster. The association tells EKS which IAM role pods running as this ServiceAccount may use, so the permission belongs to the ServiceAccount and every pod of the run gets the same role.",
+        note: `This link is an EKS setting, not a Kubernetes object, so no YAML file holds it. deploy/setup.sh makes it with "aws eks create-pod-identity-association --namespace ${NS} --service-account rl-trainer --role-arn ...role/${role}". The ServiceAccount itself is in k8s/00-namespace-access.yaml.` },
+      { from: "podid", to: "iam", label: `gives each pod that runs as rl-trainer short-lived credentials for the IAM role ${role}`, kind: "security",
+        why: "Short-lived credentials renew on their own, so no long-lived key exists that could leak. Pod Identity is built into EKS Auto Mode, so the kit needs no OIDC provider or extra add-on.",
+        note: `The Pod Identity agent runs on every machine. When a pod running as rl-trainer calls AWS, the agent asks EKS for credentials of ${role} and hands them to the pod. They expire and are renewed on their own, so no access key is stored anywhere.` },
+      { from: "iam", to: "s3", label: "allows read/write", kind: "security",
+        why: "Every job copies its code, data and model from S3 and writes its results back, so a pod or a machine can disappear without losing work. The role allows only this run's bucket." },
+      ...(o.agentic ? [{ from: "iam", to: "sqs", label: "allows taking and deleting messages", kind: "security",
+        why: "Each agent try is one queue message. A pod deletes its message only after the try is saved, so a try whose pod dies comes back and another pod runs it. The role allows only this run's queue." }] : []),
+      ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "allows calling the model", kind: "security",
+        why: "Part of the reward is a judge model's verdict. Calling it on Amazon Bedrock means no second GPU server has to run for the judge." }] : []),
+      { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control",
+        why: "GPU machines cost money only while a job needs them. Auto Mode starts a machine when a GPU pod is waiting and removes it when it is empty." },
+      { from: "ecr", to: "pools", label: "image pull", kind: "data",
+        why: "The images are built into your own account's registry, in the same Region as the cluster, so machines pull them quickly and without Docker Hub's limits." },
+      { from: "cm", to: "workloads", label: "mounted at /app", kind: "config",
+        why: "The training script travels as a ConfigMap, so changing the script needs no new image build." },
+      { from: "secret", to: "workloads", label: "env HF_TOKEN", kind: "security",
+        why: "The Hugging Face token is needed to download gated models. A Secret keeps it out of the images, the logs and the settings ConfigMap." },
+      { from: "pvc", to: "workloads", label: "environment variables", kind: "config",
+        why: "Bucket, Region and your settings live in one place that every job reads, so no job file has them written in." },
+      { from: "s3", to: "workloads", label: "code, data, models in; results out", kind: "data",
+        why: "S3 is the only thing that outlives the pods: each job starts by copying its inputs from it and ends by copying its outputs to it, so a stopped run can resume." },
     ];
     return { aws, external, addons, config, poolList, infraLinks };
   }

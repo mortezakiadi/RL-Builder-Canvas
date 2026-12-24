@@ -426,7 +426,9 @@
     // AWS services and outside services the kit uses but does not create
     const MANAGED = { judge: "Not created by the kit: Amazon Bedrock is a managed AWS service that is already there. The kit only gives the pods permission to call it and tells your code which models to use:",
       hub: "Not created by the kit: the Hugging Face Hub is a public service. The jobs download the base model and public datasets from it." };
-    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files), ...(MANAGED[id] ? { code_title: MANAGED[id] } : {}) }); return id; };
+    // The Kubernetes kind of each namespace object, printed under its name so the icon is never a guess.
+    const KIND_OF = { sa: "ServiceAccount", secret: "Secret", cm: "ConfigMap", pvc: "ConfigMap", netpol: "NetworkPolicy", quota: "ResourceQuota" };
+    const add = (id, type, label, x, y, info) => { nodes.push({ id, type_id: type, label, x, y, info: info || [], code: codeFor(id, m.files), ...(KIND_OF[id] ? { kind_label: KIND_OF[id] } : {}), ...(MANAGED[id] ? { code_title: MANAGED[id] } : {}) }); return id; };
     // outside AWS, AWS services
     (m.external || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_hf", o.label, 0, 140 + i * 96, [o.sub]));
     (m.aws || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_s3", o.label, 280, 140 + i * 96, [o.sub]));
@@ -521,7 +523,7 @@
         const label = l.to === "workloads" ? l.label + " (pods in this pool)" : l.label;
         legend.push({ n: legend.length + 1, id: "e" + hash(key), from: a, to: b, label, kind: l.kind });
         edges.push({ id: "e" + hash(key), source: { node: a, port: "out_a" }, target: { node: b, port: "in_a" }, label: String(legend.length),
-          title: label, flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
+          title: label, ...(l.why ? { why: l.why } : {}), ...(l.note ? { note: l.note } : {}), flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
       }));
     });
     // Put connected parts close together: inside each row or column of slots, swap two parts
@@ -594,7 +596,7 @@
       const { id, source, target, ...rest } = s;
       // The number on a line is its row in the list, which changes with the design: never take an old one.
       if (/^\d+$/.test(String(rest.label || ""))) delete rest.label;
-      delete rest.title;
+      delete rest.title; delete rest.note; delete rest.why;
       if (!keepXY) { delete rest.waypoints; delete rest.waypoint; delete rest.user_routed; }
       Object.assign(e, rest);
       if (!keepXY) return;

@@ -444,8 +444,8 @@
       if (cfgOf.sa) lines.push(`runs as ServiceAccount ${cfgOf.sa.label} → the IAM role (Pod Identity)`);
       if (cfgOf.pvc) lines.push(`settings: ConfigMap ${cfgOf.pvc.label}, as environment variables`);
       if (cfgOf.secret && n.group === "gpu") lines.push(`secret: ${cfgOf.secret.label} (HF_TOKEN)`);
-      if (cfgOf.cm && /^w\d+$/.test(n.id)) lines.push(`script: ConfigMap ${cfgOf.cm.label}, mounted at /app`);
-      lines.push("image pulled from Amazon ECR or a public registry");
+      if (cfgOf.cm && /^w\d+$/.test(n.id) && !n.noScript) lines.push(`script: ConfigMap ${cfgOf.cm.label}, mounted at /app`);
+      lines.push(n.id === "sandboxes" || /^agentvllm/.test(n.id) ? "images pulled from Amazon ECR (gym, agent, runner) and public registries" : "image pulled from Amazon ECR or a public registry");
       return lines;
     };
     let y = Y0 + 150 + Math.ceil((m.config || []).length / 3) * 96 + 90;

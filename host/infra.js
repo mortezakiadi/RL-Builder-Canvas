@@ -240,7 +240,14 @@
     if (agentic) {
       // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.
       for (let k = warnings.length - 1; k >= 0; k--) if (/RayJob runs a placeholder/.test(warnings[k])) warnings.splice(k, 1);
-      nodes.filter(n => /^w\d+$/.test(n.id) && n.kind === "rayjob").forEach(n => { n.kind = "job"; n.sub = "Job, 1 pod · agentic GRPO trainer (LoRA) · 1 GPU"; });
+      nodes.filter(n => /^w\d+$/.test(n.id)).forEach(n => { n.kind = "job"; n.sub = "Job, 1 pod · agentic GRPO trainer (LoRA) · 1 GPU";
+        n.heading = "One training process on one GPU:";
+        n.inside = [{ t: `policy: ${agentic.model} + a LoRA adapter (trainable)` },
+          { t: "no answer-writing engine here", note: "the agents call the vLLM server pod on the other GPU machine" },
+          { t: "each step: publish the adapter, queue the tries, wait for the scored trials, one GRPO update" },
+          ...(agentic.reward.rules.enabled ? [{ t: "asks the Judge model to check each run against the rules (CAI)" }] : [])];
+        n.mounts = ["ConfigMap agentic-trainer at /cfg: trainer.py, agentic.json, the task list", "adapters and scored trials go through Amazon S3", "tries go out through Amazon SQS queue"];
+        n.noScript = true; n.placement = (n.placement || []).filter(x => !/Ray/.test(x)); });
       // The agent's tries replace single answers: the trainer, the sandboxes and the vLLM server come from the agentic kit.
       Object.keys(files).filter(f => /^k8s\/(1\d-stage|05-training-script|Dockerfile)/.test(f)).forEach(f => delete files[f]);
       Object.entries((cat && cat.agentKit) || {}).forEach(([f, txt]) => { files[f] = txt; });

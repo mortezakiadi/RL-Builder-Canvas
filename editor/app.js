@@ -1846,6 +1846,29 @@
     const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); if (moved) emitChange(); };
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   }
+  // The lines under a part or box in Properties. A line that names another part on the canvas
+  // (ServiceAccount rl-trainer, ConfigMap rl-canvas-settings, Amazon S3 ...) is a link: click it and
+  // that part lights up, with an arrow from the part you are looking at.
+  function infoLines(lines, fromId) {
+    const inf = document.createElement("div"); inf.className = "node-info";
+    const strip = (x) => String(x || "").replace(/^(Amazon|AWS) /, "").replace(/ (agent|queue)$/, "");
+    const names = design.nodes.filter(n => n.id !== fromId).flatMap(n => [...new Set([n.label, strip(n.label)])].filter(a => a && a.length >= 2).map(a => ({ a, id: n.id })))
+      .sort((x, y) => y.a.length - x.a.length);
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    lines.forEach(l => {
+      const d = document.createElement("div"); d.className = l.startsWith("  ") ? "muted" : "";
+      const hits = [], used = [];
+      names.forEach(({ a, id }) => { const m = new RegExp(`(^|[^\\w-])(${esc(a)})(?![\\w-])`).exec(l);
+        if (m && !hits.some(h => h.id === id) && !used.some(u => m.index + m[1].length < u[1] && m.index + m[1].length + a.length > u[0])) { hits.push({ id, a }); used.push([m.index + m[1].length, m.index + m[1].length + a.length]); } });
+      d.textContent = l;
+      if (hits.length) {
+        d.className += " info-link"; d.title = "Click to show " + hits.map(h => h.a).join(", ") + " on the canvas";
+        d.onclick = () => showHighlight({ label: l.trim(), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
+      }
+      inf.appendChild(d);
+    });
+    return inf;
+  }
   function renderGroupProps(body, gr) {
     if (!gr) { body.innerHTML = ""; return; }
     body.innerHTML = "";
@@ -1871,7 +1894,7 @@
       fit.textContent = "Fit the box to its parts again"; fit.onclick = () => { delete gr.grow; render(); renderProps(); emitChange(); };
       body.appendChild(fit);
     }
-    if (gr.info && gr.info.length) { const inf = document.createElement("div"); inf.className = "node-info"; inf.innerHTML = gr.info.map(l => `<div>${escapeHtml(l)}</div>`).join(""); body.appendChild(inf); }
+    if (gr.info && gr.info.length) body.appendChild(infoLines(gr.info, (gr.node_ids || [])[0]));
     renderCode(body, gr.code);
     const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
     info.textContent = `${(gr.node_ids || []).length} component(s) wrapped. The box auto-fits as you move them.`;
@@ -1924,11 +1947,7 @@
       node.label = v; render(); emitChange(); return true;
     }));
     body.appendChild(fieldColor("Colour", node.color || "#64748b", v => { node.color = v; render(); emitChange(); }));
-    if (node.info && node.info.length) {
-      const inf = document.createElement("div"); inf.className = "node-info";
-      inf.innerHTML = node.info.map(l => `<div class="${l.startsWith("  ") ? "muted" : ""}">${escapeHtml(l)}</div>`).join("");
-      body.appendChild(inf);
-    }
+    if (node.info && node.info.length) body.appendChild(infoLines(node.info, node.id));
     renderCode(body, node.code, node.code_title);
     if (LAYOUT) return;
     body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {

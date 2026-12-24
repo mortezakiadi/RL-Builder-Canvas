@@ -374,3 +374,5 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .edge-badge-txt { font-size: 10px; font-weight: 700; pointer-events: none; }
 /* A selected part always shows it: orange border and a soft glow, in every look and over any colour the user set. */
 #scene .node.selected rect.body { stroke: var(--accent) !important; stroke-width: 3 !important; filter: drop-shadow(0 0 6px rgba(255, 153, 0, .55)); }
+.node-info .info-link { cursor: pointer; text-decoration: underline dotted rgba(148,163,184,.7); text-underline-offset: 3px; }
+.node-info .info-link:hover { color: var(--accent); }

@@ -2,7 +2,10 @@
 # Runs on its own GPU node, never next to the vLLM server.
 apiVersion: batch/v1
 kind: Job
-metadata: {name: agentic-grpo, namespace: rl-canvas, labels: {app: agentic-grpo}}
+metadata:
+  name: agentic-grpo
+  namespace: rl-canvas
+  labels: {app: agentic-grpo}
 spec:
   backoffLimit: 0
   ttlSecondsAfterFinished: 86400

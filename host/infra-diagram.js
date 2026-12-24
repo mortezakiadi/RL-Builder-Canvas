@@ -534,9 +534,13 @@
     // what you arranged before
     const L = layout || {};
     const keepXY = L.v === 2;   // positions saved before the nested drawing would pull parts out of their machines
-    nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y"] : []), "label", "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
+    // A drawing saved before the nested one also had other names for the same ids: keep only its colours there.
+    nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y", "label"] : []), "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
     edges.forEach((e, i) => { const s = (L.edges || {})[e.id]; if (!s) return;
       const { id, source, target, ...rest } = s;
+      // The number on a line is its row in the list, which changes with the design: never take an old one.
+      if (/^\d+$/.test(String(rest.label || ""))) delete rest.label;
+      delete rest.title;
       if (!keepXY) { delete rest.waypoints; delete rest.waypoint; delete rest.user_routed; }
       Object.assign(e, rest);
       if (!keepXY) return;

@@ -160,7 +160,8 @@
         nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
           containers: [{ name: "vLLM", sub: `serves ${(s.model && s.model.id) || "the base model"} + the current LoRA adapter` }, { name: "weight-sync sidecar", sub: "loads each new adapter from S3 into vLLM" }],
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu"] });
-        pools[g.family].gpus = Math.min(g.max, pools[g.family].gpus + 1);
+        // its own machine: GPU instances of this family come with 1, 4 or 8 GPUs, so add a node, not a GPU per node
+        pools[g.family].nodes = Math.max(1, pools[g.family].nodes || 1) + 1;
         links.push({ from: wid, to: "sqs", label: `tasks to try (${tries} tries per task)`, kind: "data" });
         links.push({ from: "sqs", to: "sandboxes", label: "one message per try", kind: "data" });
         links.push({ from: "keda", to: "sandboxes", label: "starts pods while messages wait", kind: "control" });

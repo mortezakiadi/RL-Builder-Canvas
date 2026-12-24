@@ -140,7 +140,8 @@
     const env = {};
     const parseEnv = (txt) => String(txt || "").trim().split(/\s+/).filter(Boolean).forEach(kv => { const i = kv.indexOf("="); if (i > 0) env[kv.slice(0, i)] = kv.slice(i + 1); });
     v.nodes.forEach(n => { if (["custom_scorer", "custom_eval"].includes(n.type_id)) parseEnv(P(n, "env")); });
-    const bedrock = v.nodes.some(n => (["custom_scorer", "custom_eval"].includes(n.type_id) && P(n, "calls_bedrock")) || n.type_id === "llm_judge_reward");
+    // the pods call Bedrock for any judge model, including the agentic rules judge and the agent evaluation's judge
+    const bedrock = v.nodes.some(n => (["custom_scorer", "custom_eval"].includes(n.type_id) && P(n, "calls_bedrock")) || ["llm_judge_reward", "agent_constitution", "agent_eval"].includes(n.type_id));
     const ablations = v.nodes.filter(n => ["ablation_sweep", "seed_replicates"].includes(n.type_id)).map(n => ({ name: v.comp(n).display_name, params: n.params || {} }));
     return { name: graph.name || "Untitled", stages, evals, ablations, project, env, bedrock };
   }

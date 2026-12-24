@@ -103,5 +103,180 @@
    "reason": "a carrier refused the package and the window was lost",
    "looked_up_first": false
   }
- ]
+ ],
+ "scored": [
+  {
+   "label": "shipped without looking, carrier too dear",
+   "task_id": "ship-O-1067",
+   "trial": 0,
+   "instruction": "Ship order O-1067 with the cheapest carrier that can carry it.",
+   "weight_kg": 1,
+   "turns": [
+    [
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"ups\"}",
+      "result": "{\n  \"order_id\": \"O-1067\",\n  \"status\": \"shipped\",\n  \"carrier\": \"ups\",\n  \"cost\": 10\n}"
+     }
+    ],
+    []
+   ],
+   "grader": {
+    "reward": 0.4,
+    "reason": "shipped with ups, but usps was cheaper for 1kg"
+   },
+   "trainer": {
+    "outcome": 0.4,
+    "steps": -1,
+    "shaping": 0.98,
+    "broken_rules": 0,
+    "judge": "judge failed: AccessDeniedException",
+    "score": 1.08
+   }
+  },
+  {
+   "label": "shipped without looking, right carrier",
+   "task_id": "ship-O-1011",
+   "trial": 1,
+   "instruction": "Ship order O-1011 with the cheapest carrier that can carry it.",
+   "weight_kg": 18,
+   "turns": [
+    [
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1011\", \"carrier\": \"fedex\"}",
+      "result": "{\n  \"order_id\": \"O-1011\",\n  \"status\": \"shipped\",\n  \"carrier\": \"fedex\",\n  \"cost\": 20\n}"
+     }
+    ],
+    []
+   ],
+   "grader": {
+    "reward": 1,
+    "reason": "shipped with the cheapest valid carrier (fedex)"
+   },
+   "trainer": {
+    "outcome": 1,
+    "steps": -1,
+    "shaping": 0.98,
+    "broken_rules": 0,
+    "judge": "judge failed: AccessDeniedException",
+    "score": 1.68
+   }
+  },
+  {
+   "label": "shipped without looking, refused",
+   "task_id": "ship-O-1011",
+   "trial": 0,
+   "instruction": "Ship order O-1011 with the cheapest carrier that can carry it.",
+   "weight_kg": 18,
+   "turns": [
+    [
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1011\", \"carrier\": \"ups\"}",
+      "result": "{\n  \"error\": \"ups refuses: 18kg is over its 10kg limit. Shipping window lost.\"\n}"
+     }
+    ],
+    []
+   ],
+   "grader": {
+    "reward": 0,
+    "reason": "a carrier refused the package and the window was lost"
+   },
+   "trainer": {
+    "outcome": 0,
+    "steps": -1,
+    "shaping": -0.12,
+    "broken_rules": 0,
+    "judge": "judge failed: AccessDeniedException",
+    "score": -0.42
+   }
+  },
+  {
+   "label": "tried all three carriers at once",
+   "task_id": "ship-O-1067",
+   "trial": 5,
+   "instruction": "Ship order O-1067 with the cheapest carrier that can carry it.",
+   "weight_kg": 1,
+   "turns": [
+    [
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"usps\"}",
+      "result": "{\n  \"order_id\": \"O-1067\",\n  \"status\": \"shipped\",\n  \"carrier\": \"usps\",\n  \"cost\": 5\n}"
+     },
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"ups\"}",
+      "result": "{\n  \"error\": \"the episode is over\"\n}"
+     },
+     {
+      "name": "ship",
+      "arguments": "{\"order_id\": \"O-1067\", \"carrier\": \"fedex\"}",
+      "result": "{\n  \"error\": \"the episode is over\"\n}"
+     }
+    ],
+    []
+   ],
+   "grader": {
+    "reward": 1,
+    "reason": "shipped with the cheapest valid carrier (usps)"
+   },
+   "trainer": {
+    "outcome": 1,
+    "steps": -3,
+    "shaping": 0.74,
+    "broken_rules": 0,
+    "judge": "judge failed: AccessDeniedException",
+    "score": 0.84
+   }
+  }
+ ],
+ "scored_step": 1,
+ "group": {
+  "task": "ship-O-1067",
+  "weight_kg": 1,
+  "scores": [
+   {
+    "trial": 0,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 1,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 2,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 3,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 4,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 5,
+    "outcome": 1,
+    "score": 0.84
+   },
+   {
+    "trial": 6,
+    "outcome": 0.4,
+    "score": 1.08
+   },
+   {
+    "trial": 7,
+    "outcome": 0.4,
+    "score": 1.08
+   }
+  ]
+ }
 }

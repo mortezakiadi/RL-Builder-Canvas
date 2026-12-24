@@ -1121,7 +1121,8 @@
       if (best && best[1] >= 0.8) scenario = best[0]; } catch (e) {}
     const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
     const [achAll, dataExamples, examples] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json")]);
-    const extra = { scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
+    let agenticCfg = null; try { const mm = RLInfra.build(graph, cat, settingsFor(name)); agenticCfg = mm.files["agentic/agentic.json"] ? JSON.parse(mm.files["agentic/agentic.json"]) : null; } catch (e) {}
+    const extra = { agenticCfg, scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();

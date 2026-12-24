@@ -1113,17 +1113,23 @@
   async function designDocHtml(kind) {
     const g = await freshGraph(); graph = g; graph.name = $("design-name").value || "Untitled pipeline";
     const name = graph.name, was = infraOn, appName = document.title;
+    // the ready-made design this one came from, when its parts are (nearly) the same: its purpose heads the documents
+    let scenario = null;
+    try { const comps = await (await fetch("data/composites.json")).json(), mine = new Set((graph.nodes || []).map(x => x.type_id));
+      const fit = (sc) => { const c = comps[sc.pattern]; if (!c) return 0; const t = new Set(c.nodes.map(x => x.type_id)); const both = [...t].filter(x => mine.has(x)).length; return both / new Set([...t, ...mine]).size; };
+      const best = scenarios.map(sc => [sc, fit(sc)]).sort((a, b) => b[1] - a[1])[0];
+      if (best && best[1] >= 0.8) scenario = best[0]; } catch (e) {}
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();
       await waitUntil(() => infraReady, 10000); await pause(1500);
       const m = RLInfra.build(graph, cat, settingsFor(name));
       const doc = RLInfraDiagram.toCanvas(m, infraLayouts()[name]);
-      html = RLDocs.physical({ m, doc, name, app: appName, snap: RLDocs.snapshot(infraFrame.contentWindow) });
+      html = RLDocs.physical({ m, doc, name, app: appName, scenario, snap: await RLDocs.snapshot(infraFrame.contentWindow) });
     } else {
       if (infraOn) setView("pipeline");
       await pause(600);
-      html = RLDocs.logical({ graph, cat, A: RLAssistant, name, app: appName, snap: RLDocs.snapshot(frame.contentWindow) });
+      html = RLDocs.logical({ graph, cat, A: RLAssistant, name, app: appName, scenario, snap: await RLDocs.snapshot(frame.contentWindow) });
     }
     if (was !== infraOn) { if (was) showInfra(); else setView("pipeline"); }
     return html;

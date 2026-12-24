@@ -679,7 +679,7 @@
     // a short cluster name from the design name's first meaningful words, such as "rl-post-training-grpo"
     const words = slugName(name).split("-").filter(w => w && !["with", "the", "a", "an", "of", "and", "for", "to", "in", "on", "rl"].includes(w));
     let cluster = "rl"; for (const w of words) { if ((cluster + "-" + w).length > 28) break; cluster += "-" + w; }
-    return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.35" };
+    return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.35", auto_teardown: true, max_hours: 8 };
   }
   async function openDeploy(firstTab) {
     graph.name = $("design-name").value;
@@ -718,6 +718,8 @@
             <label>Project folder</label><div><input id="pj-dir" value="${esc(ps.project_dir)}" placeholder="${m.needs.project ? "" : "no Project Code part on the canvas"}"><div class="dim">Packed and uploaded to S3 for every job.</div></div>
             <label>Trial run</label><div><input id="pj-steps" type="number" min="1" value="${esc(ps.trial_steps)}" style="width:80px"> steps, <input id="pj-rows" type="number" min="1" value="${esc(ps.trial_rows)}" style="width:80px"> rows<div class="dim">How small the first, wiring-check run is.</div></div>
             <label>Kubernetes</label><div><input id="pj-k8s" value="${esc(ps.k8s_version)}" style="width:80px"></div>
+            <label>Shut down</label><div><label><input type="checkbox" id="pj-auto" ${ps.auto_teardown === false ? "" : "checked"}> Delete everything when the full run ends</label><div class="dim">run.sh copies the results to your computer, then runs teardown.sh. The S3 bucket with your results is kept. Needs this computer awake until the run ends.</div>
+              <div style="margin-top:6px">Safety timer: delete the cluster after <input id="pj-hours" type="number" min="0" step="0.5" value="${esc(ps.max_hours == null ? 8 : ps.max_hours)}" style="width:70px"> hours</div><div class="dim">A scheduled job in your AWS account runs teardown.sh at that time, even when this computer is off or a run is stuck. Counted from the end of setup.sh. 0 turns it off.</div></div>
           </div>
           <div class="sc-actions"><button class="primary" id="pj-save">Save</button><button id="pj-check">Check the project folder</button></div>
           ${projectCheck ? `<div class="checks">${!projectCheck.exists ? `<div class="chk bad">! ${esc(projectCheck.folder)} does not exist.</div>` :
@@ -753,7 +755,8 @@
         };
       } else if (section === "project") {
         const read = () => ({ cluster: $("pj-cluster").value.trim(), bucket: $("pj-bucket").value.trim(), project_dir: $("pj-dir").value.trim(),
-          trial_steps: Number($("pj-steps").value) || 3, trial_rows: Number($("pj-rows").value) || 16, k8s_version: $("pj-k8s").value.trim() || "1.35" });
+          trial_steps: Number($("pj-steps").value) || 3, trial_rows: Number($("pj-rows").value) || 16, k8s_version: $("pj-k8s").value.trim() || "1.35",
+          auto_teardown: $("pj-auto").checked, max_hours: $("pj-hours").value === "" ? 8 : Number($("pj-hours").value) });
         $("pj-save").onclick = () => { saveProjectSettings(name, read()); banner("Project settings saved with this design.", 2500); render(); };
         $("pj-check").onclick = async () => { saveProjectSettings(name, read()); try { projectCheck = await api("/api/project/check", { method: "POST", body: JSON.stringify({ folder: read().project_dir }) }); } catch (e) { projectCheck = { exists: false, folder: e.message }; } render(); };
         B.querySelectorAll("[data-preview]").forEach(b => b.onclick = () => openDataViewer(m.needs.datasets[Number(b.dataset.preview)], read().project_dir));

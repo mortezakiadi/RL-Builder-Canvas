@@ -958,6 +958,12 @@ HF_TOKEN=
 # A trial run (bash deploy/run.sh trial) stops each stage after this many steps and uses this many rows.
 TRIAL_MAX_STEPS=${Pj.trial_steps || 3}
 TRIAL_TRAIN_ROWS=${Pj.trial_rows || 16}
+# 1: as soon as the full run has copied the results to this computer (or stopped with an error),
+# run.sh calls teardown.sh, which deletes everything except the bucket. 0: you run teardown.sh yourself.
+AUTO_TEARDOWN=${Pj.auto_teardown === false ? 0 : 1}
+# Safety timer: this many hours after setup.sh, a scheduled job in your AWS account runs teardown.sh,
+# even when this computer is off or a run is stuck. Running teardown.sh first cancels it. 0: no timer.
+MAX_HOURS=${Pj.max_hours == null || Pj.max_hours === "" ? 8 : Number(Pj.max_hours)}
 `;
     F["deploy/cluster.yaml"] = `# EKS Auto Mode cluster: AWS runs Karpenter, the NVIDIA device plugin, the Pod Identity agent,
 # CoreDNS and the VPC CNI for you. The built-in general-purpose and system pools carry the
@@ -992,6 +998,8 @@ HERE="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 set -a; source "$HERE/config.env"; set +a
 export AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
+# Inside the safety-timer job in AWS there is no profile: the job's own role is used.
+if [ -n "\${CODEBUILD_BUILD_ID:-}" ]; then unset AWS_PROFILE; fi
 for t in aws eksctl kubectl python3; do command -v "$t" >/dev/null || { echo "Missing $t on this computer."; exit 1; }; done
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET=\${BUCKET:-rl-canvas-$ACCOUNT-$AWS_REGION}
@@ -1004,6 +1012,11 @@ IMAGE_TAG=v1
 POD_ROLE="rl-canvas-pods-$CLUSTER_NAME"
 BUILD_ROLE="rl-canvas-codebuild-$CLUSTER_NAME"
 BUILD_PROJECT="rl-canvas-image-$CLUSTER_NAME"
+# The safety timer: a schedule that starts a CodeBuild job, which runs teardown.sh in AWS.
+STOP_PROJECT="rl-canvas-stop-$CLUSTER_NAME"
+STOP_ROLE="rl-canvas-stop-$CLUSTER_NAME"
+SCHED_ROLE="rl-canvas-scheduler-$CLUSTER_NAME"
+SCHEDULE="rl-canvas-stop-$CLUSTER_NAME"
 STATE="$HERE/.state"; mkdir -p "$STATE"
 NEEDS_BEDROCK=${recipe.bedrock ? 1 : 0}
 step() { printf '\\n== %s\\n' "$*"; }
@@ -1096,6 +1109,68 @@ step "Namespace"
 kubectl apply -f "$ROOT/k8s/00-namespace-access.yaml"
 if [ -n "\${HF_TOKEN:-}" ]; then kubectl -n ${NS} create secret generic rl-canvas-tokens --from-literal=HF_TOKEN="$HF_TOKEN" --dry-run=client -o yaml | kubectl apply -f -; fi
 
+step "Safety timer"
+if [ "\${MAX_HOURS:-0}" = 0 ]; then echo "off (MAX_HOURS=0 in config.env)"; else
+  role() {  # name, AWS service that may use it
+    aws iam get-role --role-name "$1" >/dev/null 2>&1 || { aws iam create-role --role-name "$1" --tags Key=created-by,Value=rl-post-training-canvas \\
+      --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"'"$2"'"},"Action":"sts:AssumeRole"}]}' >/dev/null; sleep 10; }
+  }
+  role "$STOP_ROLE" codebuild.amazonaws.com
+  role "$SCHED_ROLE" scheduler.amazonaws.com
+  # What the teardown job may do: delete this cluster, its eksctl stacks and network, the kit's roles,
+  # image build and repository, and this schedule. It can read the kit from the bucket and write logs.
+  export ACCOUNT BUCKET CLUSTER_NAME AWS_REGION STOP_PROJECT SCHEDULE
+  python3 - "$STATE/stop-policy.json" "$STATE/sched-policy.json" "$STATE/target.json" <<'PY'
+import json, os, sys
+A, B, C, R = os.environ["ACCOUNT"], os.environ["BUCKET"], os.environ["CLUSTER_NAME"], os.environ["AWS_REGION"]
+P, S = os.environ["STOP_PROJECT"], os.environ["SCHEDULE"]
+allow = lambda act, res: {"Effect": "Allow", "Action": act, "Resource": res}
+stop = {"Version": "2012-10-17", "Statement": [
+    allow(["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], "*"),
+    allow(["s3:GetObject", "s3:GetObjectVersion", "s3:ListBucket"], [f"arn:aws:s3:::{B}", f"arn:aws:s3:::{B}/*"]),
+    allow("eks:*", [f"arn:aws:eks:{R}:{A}:cluster/{C}", f"arn:aws:eks:{R}:{A}:*/{C}/*"]),
+    allow(["eks:ListClusters", "eks:DescribeClusterVersions"], "*"),
+    allow("cloudformation:*", f"arn:aws:cloudformation:{R}:{A}:stack/eksctl-{C}-*/*"),
+    allow(["cloudformation:ListStacks", "cloudformation:DescribeStacks"], "*"),
+    allow(["ec2:Describe*", "ec2:Delete*", "ec2:Detach*", "ec2:Disassociate*", "ec2:Revoke*", "ec2:Release*", "ec2:TerminateInstances", "elasticloadbalancing:Describe*", "elasticloadbalancing:Delete*"], "*"),
+    allow(["iam:Get*", "iam:List*", "iam:Delete*", "iam:Detach*", "iam:Remove*"], [f"arn:aws:iam::{A}:role/eksctl-{C}-*", f"arn:aws:iam::{A}:role/rl-canvas-*-{C}", f"arn:aws:iam::{A}:instance-profile/eksctl-{C}-*"]),
+    allow(["iam:List*", "iam:GetOpenIDConnectProvider"], "*"),
+    allow(["ecr:Describe*", "ecr:DeleteRepository", "ecr:BatchDeleteImage"], f"arn:aws:ecr:{R}:{A}:repository/rl-canvas-trainer"),
+    allow(["codebuild:BatchGetProjects", "codebuild:DeleteProject"], f"arn:aws:codebuild:{R}:{A}:project/rl-canvas-*-{C}"),
+    allow(["scheduler:GetSchedule", "scheduler:DeleteSchedule"], f"arn:aws:scheduler:{R}:{A}:schedule/default/{S}")]}
+sched = {"Version": "2012-10-17", "Statement": [allow("codebuild:StartBuild", f"arn:aws:codebuild:{R}:{A}:project/{P}")]}
+target = {"Arn": "arn:aws:scheduler:::aws-sdk:codebuild:startBuild", "RoleArn": f"arn:aws:iam::{A}:role/rl-canvas-scheduler-{C}", "Input": json.dumps({"ProjectName": P})}
+for path, doc in zip(sys.argv[1:], (stop, sched, target)): open(path, "w").write(json.dumps(doc))
+PY
+  aws iam put-role-policy --role-name "$STOP_ROLE" --policy-name stop --policy-document "file://$STATE/stop-policy.json"
+  aws iam put-role-policy --role-name "$SCHED_ROLE" --policy-name start-teardown --policy-document "file://$STATE/sched-policy.json"
+  # The job needs kubectl access to the cluster to remove the GPU nodes first.
+  aws eks create-access-entry --cluster-name "$CLUSTER_NAME" --principal-arn "arn:aws:iam::$ACCOUNT:role/$STOP_ROLE" >/dev/null 2>&1 || true
+  aws eks associate-access-policy --cluster-name "$CLUSTER_NAME" --principal-arn "arn:aws:iam::$ACCOUNT:role/$STOP_ROLE" \\
+    --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy --access-scope type=cluster >/dev/null
+  # The kit itself goes to the bucket, so the job runs the same teardown.sh you would.
+  TMP=$(mktemp -d); (cd "$ROOT" && python3 -c "
+import os, zipfile
+z = zipfile.ZipFile('$TMP/stop.zip', 'w')
+for top in ('deploy', 'k8s'):
+    for d, ds, fs in os.walk(top):
+        ds[:] = [x for x in ds if x != '.state']
+        for f in fs: z.write(os.path.join(d, f))
+z.writestr('buildspec.yml', open('deploy/stop-buildspec.yml').read())
+")
+  aws s3 cp "$TMP/stop.zip" "s3://$BUCKET/build/stop.zip" --quiet
+  if ! aws codebuild batch-get-projects --names "$STOP_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$STOP_PROJECT"; then
+    aws codebuild create-project --name "$STOP_PROJECT" --service-role "arn:aws:iam::$ACCOUNT:role/$STOP_ROLE" --timeout-in-minutes 90 \\
+      --source "type=S3,location=$BUCKET/build/stop.zip" --artifacts type=NO_ARTIFACTS \\
+      --environment "type=LINUX_CONTAINER,image=aws/codebuild/standard:7.0,computeType=BUILD_GENERAL1_SMALL" \\
+      --tags key=created-by,value=rl-post-training-canvas >/dev/null
+  fi
+  AT=$(python3 -c "import datetime, os; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=float(os.environ.get('MAX_HOURS', '8')))).strftime('%Y-%m-%dT%H:%M:%S'))")
+  aws scheduler delete-schedule --name "$SCHEDULE" >/dev/null 2>&1 || true
+  aws scheduler create-schedule --name "$SCHEDULE" --schedule-expression "at($AT)" --schedule-expression-timezone UTC \\
+    --flexible-time-window Mode=OFF --action-after-completion DELETE --target "file://$STATE/target.json" >/dev/null
+  echo "on: unless teardown.sh runs first, AWS deletes the cluster at $AT UTC ($MAX_HOURS hours from now)"
+fi
 step "Done. Next: bash deploy/run.sh trial"
 `;
     F["deploy/push_code.sh"] = `#!/usr/bin/env bash
@@ -1127,6 +1202,18 @@ MODE=\${1:-full}
 aws eks update-kubeconfig --name "$CLUSTER_NAME" >/dev/null
 if [ "$MODE" = status ]; then kubectl -n ${NS} get jobs,pods -o wide; kubectl get nodeclaims; exit 0; fi
 MAXS=0; ROWS=0; [ "$MODE" = trial ] && { MAXS=$TRIAL_MAX_STEPS; ROWS=$TRIAL_TRAIN_ROWS; }
+# Whichever way the run ends, the results come back; after a full run, AUTO_TEARDOWN=1 deletes everything but the bucket.
+finish() {
+  local rc=$?; trap - EXIT
+  step "Results"
+  mkdir -p "$ROOT/results"
+  aws s3 cp "s3://$BUCKET/runs/" "$ROOT/results/" --recursive --quiet --exclude "*/model/*" || true
+  echo "logs, metrics and scores are in $ROOT/results; models stay in s3://$BUCKET/runs/<stage>/model"
+  ${recipe.stages.some(s => s.sweep) ? 'python3 "$HERE/pareto.py" "$ROOT/results" || true' : ""}
+  if [ "$MODE" = full ] && [ "\${AUTO_TEARDOWN:-0}" = 1 ]; then step "Automatic teardown (AUTO_TEARDOWN=1)"; bash "$HERE/teardown.sh" || rc=1; fi
+  exit $rc
+}
+trap finish EXIT
 
 step "Project Code"
 TAG=$(bash "$HERE/push_code.sh"); echo "\${TAG:-no Project Code}"
@@ -1176,11 +1263,7 @@ for f in "$OUT"/90-evaluation*.yaml; do run_job_file "$f" || exit 1; done
 kubectl apply -f "$OUT/95-serving.yaml"
 echo "  kubectl -n ${NS} port-forward svc/serve-policy 8000:8000   then call http://localhost:8000/v1/chat/completions"
 ` : ""}
-step "Results"
-mkdir -p "$ROOT/results"
-aws s3 cp "s3://$BUCKET/runs/" "$ROOT/results/" --recursive --quiet --exclude "*/model/*"
-echo "logs, metrics and scores are in $ROOT/results; models stay in s3://$BUCKET/runs/<stage>/model"
-${recipe.stages.some(s => s.sweep) ? 'python3 "$HERE/pareto.py" "$ROOT/results"\n' : ""}`;
+`;
     if (recipe.stages.some(s => s.sweep)) F["deploy/pareto.py"] = `"""Pareto front of the sweep runs: python3 deploy/pareto.py results
 Reads each run's metrics (results/stage<N>-w<weight>/out/metrics.jsonl) and averages the last
 10 logged values of every per-objective reward. A run is on the front when no other run is at
@@ -1207,14 +1290,30 @@ print("run".ljust(24) + "".join(k.split("/")[1][-15:].rjust(16) for k in objs) +
 for r in runs:
     print(r.ljust(24) + "".join(f"{runs[r].get(k, float('nan')):16.3f}" for k in objs) + ("   yes" if r in front else ""))
 `;
+    F["deploy/stop-buildspec.yml"] = `# The safety timer's job: AWS CodeBuild runs the kit's own teardown.sh (see setup.sh, "Safety timer").
+version: 0.2
+phases:
+  install:
+    commands:
+      - curl -sL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_Linux_amd64.tar.gz" | tar xz -C /usr/local/bin
+      - curl -sLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" && chmod +x /usr/local/bin/kubectl
+  build:
+    commands:
+      - bash deploy/teardown.sh
+`;
     F["deploy/teardown.sh"] = `#!/usr/bin/env bash
 # Deletes everything setup.sh created, then checks each service directly.
 #   bash deploy/teardown.sh                 keeps the S3 bucket (your results)
 #   bash deploy/teardown.sh --delete-bucket also empties and deletes the bucket
 source "$(dirname "$0")/common.sh"
+TIMER_JOB=\${CODEBUILD_BUILD_ID:+1}   # set when the safety timer runs this in AWS
+step "Safety timer"
+aws scheduler delete-schedule --name "$SCHEDULE" >/dev/null 2>&1 && echo "cancelled" || echo "none waiting"
 step "Workloads and GPU nodes"
 if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then
   aws eks update-kubeconfig --name "$CLUSTER_NAME" >/dev/null
+  # Remember the cluster's machines, to check afterwards that each one is really gone.
+  kubectl get nodes -o jsonpath='{range .items[*]}{.spec.providerID}{"\\n"}{end}' 2>/dev/null | sed 's#.*/##' | grep '^i-' > "$STATE/instances.txt" || true
   kubectl delete namespace ${NS} --ignore-not-found --wait=true --timeout=10m || true
   kubectl delete nodepool ${fams.map(f => "gpu-" + f).join(" ")} --ignore-not-found || true
   for i in $(seq 1 30); do [ "$(kubectl get nodeclaims --no-headers 2>/dev/null | grep -c gpu-)" = 0 ] && break; sleep 10; done
@@ -1222,14 +1321,16 @@ if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then
   step "Cluster (about 10 minutes)"
   eksctl delete cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" --wait
 else echo "no cluster $CLUSTER_NAME"; fi
-step "IAM roles, image build, image repository"
-for r in "$POD_ROLE" "$BUILD_ROLE"; do
+step "IAM roles, image build, image repository, safety timer job"
+ROLES="$POD_ROLE $BUILD_ROLE $SCHED_ROLE"; [ -z "$TIMER_JOB" ] && ROLES="$ROLES $STOP_ROLE"
+for r in $ROLES; do
   if aws iam get-role --role-name "$r" >/dev/null 2>&1; then
     for p in $(aws iam list-role-policies --role-name "$r" --query PolicyNames --output text); do aws iam delete-role-policy --role-name "$r" --policy-name "$p"; done
     aws iam delete-role --role-name "$r" && echo "deleted role $r"
   fi
 done
-aws codebuild delete-project --name "$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project" || true
+aws codebuild delete-project --name "$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project $BUILD_PROJECT" || true
+[ -z "$TIMER_JOB" ] && { aws codebuild delete-project --name "$STOP_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project $STOP_PROJECT" || true; }
 aws ecr delete-repository --repository-name rl-canvas-trainer --force >/dev/null 2>&1 && echo "deleted ECR repository" || true
 if [ "\${1:-}" = --delete-bucket ]; then
   step "Bucket"
@@ -1239,9 +1340,13 @@ fi
 step "Check: what is left"
 left=0
 aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1 && { echo "cluster still exists"; left=1; }
-n=$(aws ec2 describe-instances --filters "Name=tag:eks:eks-cluster-name,Values=$CLUSTER_NAME" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query 'length(Reservations[].Instances[])' --output text)
-[ "$n" != 0 ] && { echo "$n EC2 instances still exist"; left=1; }
-for r in "$POD_ROLE" "$BUILD_ROLE"; do aws iam get-role --role-name "$r" >/dev/null 2>&1 && { echo "role $r still exists"; left=1; }; done
+# Auto Mode machines do not show up in a tag-filtered EC2 search, so each recorded machine is asked for by id.
+if [ -s "$STATE/instances.txt" ]; then
+  n=$(aws ec2 describe-instances --instance-ids $(cat "$STATE/instances.txt") --query "length(Reservations[].Instances[?State.Name!='terminated' && State.Name!='shutting-down'][])" --output text 2>/dev/null || echo 0)
+  [ "$n" != 0 ] && { echo "$n EC2 machines of the cluster still run"; left=1; } || echo "all $(wc -l < "$STATE/instances.txt" | tr -d ' ') machines of the cluster are gone"
+fi
+aws scheduler get-schedule --name "$SCHEDULE" >/dev/null 2>&1 && { echo "safety timer schedule still exists"; left=1; }
+for r in $ROLES; do aws iam get-role --role-name "$r" >/dev/null 2>&1 && { echo "role $r still exists"; left=1; }; done
 aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 && { echo "ECR repository still exists"; left=1; }
 aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT" && { echo "CodeBuild project still exists"; left=1; }
 aws cloudformation describe-stacks --stack-name "eksctl-$CLUSTER_NAME-cluster" >/dev/null 2>&1 && { echo "eksctl CloudFormation stack still exists"; left=1; }

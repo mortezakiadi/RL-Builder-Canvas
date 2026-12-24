@@ -1864,7 +1864,21 @@
     parts.filter(n => !n.rel).forEach(n => { const why = (n.info || []).find(x => x && !/^(Pod spec|placement)/.test(x)); if (why) steps.push(`${n.label}: ${why}`); });
     const topics = [...new Set(told.map(n => n.rel.topic))];
     const title = topics.length === 1 ? REL_TOPIC[topics[0]].replace("{pod}", pod) : `How ${pod} uses ${parts.map(n => n.label).join(", ").replace(/, ([^,]*)$/, " and $1")}`;
-    return { title, steps };
+    // Light the real path: the access parts one after another (pod, service account, Pod Identity agent,
+    // IAM role, then what the role allows); every other part straight from the selected part.
+    const lineOf = (a, b) => design.edges.find(e => (e.source.node === a && e.target.node === b) || (e.source.node === b && e.target.node === a));
+    const access = told.filter(n => n.rel.topic === "access").map(n => n.id);
+    const chains = [], lineNos = {};
+    if (access.length) {
+      const path = fromId ? [fromId, ...access] : access; chains.push(path);
+      path.forEach((id, i) => { const e = i < path.length - 1 && lineOf(id, path[i + 1]); if (e && /^\d+$/.test(e.label || "")) lineNos[id] = [e.label]; });   // each step owns the line it starts
+      if (access.includes("iam")) design.edges.filter(e => e.source.node === "iam" && !path.includes(e.target.node)).forEach(e => {
+        chains.push(["iam", e.target.node]); if (/^\d+$/.test(e.label || "")) (lineNos.iam = lineNos.iam || []).push(e.label); });
+    }
+    parts.filter(n => !access.includes(n.id)).forEach(n => chains.push(fromId ? [fromId, n.id] : [n.id]));
+    const numbered = (n, t) => { const ls = lineNos[n.id]; return ls && ls.length ? `${t} ${ls.length > 1 ? "Lines" : "Line"} ${ls.join(ls.length > 2 ? ", " : " and ").replace(/, (\d+)$/, " and $1")} on the canvas.` : t; };
+    told.forEach((n, i) => { steps[i] = numbered(n, steps[i]); });
+    return { title, steps, chains };
   }
   function infoLines(lines, fromId) {
     const inf = document.createElement("div"); inf.className = "node-info";
@@ -1881,7 +1895,7 @@
       d.textContent = l;
       if (hits.length) {
         d.className += " info-link"; d.title = "Click to show " + hits.map(h => h.a).join(", ") + " on the canvas";
-        d.onclick = () => showHighlight({ label: l.trim(), story: relationNotes(hits.map(h => h.id), fromId), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
+        d.onclick = () => showHighlight({ label: l.trim(), story: relationNotes(hits.map(h => h.id), fromId) }, hits.map(h => fromId ? [fromId, h.id] : [h.id]));
       }
       inf.appendChild(d);
     });
@@ -2856,7 +2870,7 @@
     }).join("\n");
     pre.querySelectorAll(".code-link").forEach(el => el.onclick = () => {
       const ids = el.dataset.to.split(" ");
-      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), story: relationNotes(ids, fromId), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
+      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), story: relationNotes(ids, fromId) }, ids.map(id => fromId ? [fromId, id] : [id]));
     });
   }
   function renderCode(body, code, title, fromId) {
@@ -2888,8 +2902,8 @@
     const [id, ref] = String(key).split("."); const n = nodeById(id); if (!n) return null;
     return ref ? slotPoint(n, ref) : { x: n.x + NODE_W / 2, y: n.y + NODE_H / 2 };
   }
-  function showHighlight(p) {
-    const chains = (p && p.chains) || [];
+  function showHighlight(p, starChains) {
+    const chains = (p && p.story && p.story.chains && p.story.chains.length ? p.story.chains : p && p.chains) || starChains || [];
     const nodes = new Set(), slots = new Set(), pairs = [], links = [];
     // Specific lines by id (the numbered list in the Infrastructure view): those lines and their two ends only.
     const edgeIds = (p && p.edges || []).length ? new Set(p.edges) : null;
@@ -2918,6 +2932,20 @@
     const zoom = Math.min(1, Math.max(0.3, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
     design.viewport = { x: (r.width - (maxX - minX) * zoom) / 2 - minX * zoom, y: (r.height - (maxY - minY) * zoom) / 2 - minY * zoom, zoom };
     applyViewport();
+    requestAnimationFrame(placeHighlightLabel);
+  }
+  // Keep the explanation box off the parts it explains: try the top, then the bottom, centre then
+  // left then right, and take the first place that covers none of the lit parts (or the one covering least).
+  function placeHighlightLabel() {
+    const el = $("hl-label"), wrap = $("canvas-wrap"); if (!el || el.hidden || !wrap) return;
+    const W = wrap.getBoundingClientRect(), lit = [...svg.querySelectorAll(".node.hl")].map(n => n.getBoundingClientRect());
+    const w = el.offsetWidth, h = el.offsetHeight, m = 12;
+    const xs = [(W.width - w) / 2, W.width - w - m, m], ys = [52, W.height - h - m, (W.height - h) / 2];
+    const spots = ys.flatMap(y => xs.map(x => [x, y]));
+    const cover = ([x, y]) => lit.reduce((a, r) => { const ox = Math.min(W.left + x + w, r.right) - Math.max(W.left + x, r.left), oy = Math.min(W.top + y + h, r.bottom) - Math.max(W.top + y, r.top);
+      return a + (ox > 0 && oy > 0 ? ox * oy : 0); }, 0);
+    const best = spots.map(p => [p, cover(p)]).sort((a, b) => a[1] - b[1])[0][0];
+    Object.assign(el.style, { left: Math.max(m, best[0]) + "px", top: Math.max(m, best[1]) + "px", transform: "none" });
   }
   // Arrows for steps that have no line on the canvas (inside a box, or between parts that are not wired).
   function renderHighlightArrows() {

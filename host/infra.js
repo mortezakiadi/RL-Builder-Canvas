@@ -366,9 +366,14 @@
     const poolList = pools.map(p => ({ id: "pool-" + p.family, family: p.family, label: `NodePool gpu-${p.family}`, gpu: true,
       sub: `${p.type} · up to ${p.gpus} GPU per node${p.nodes > 1 ? ` · ${p.nodes} nodes` : ""}`, taint: "taint nvidia.com/gpu: NoSchedule" }));
     if (nodes.some(n => n.group === "cpu")) poolList.push({ id: "pool-cpu", family: "cpu", label: "NodePool general-purpose", sub: "built into Auto Mode · CPU instances", taint: "no taint" });
+    // How a pod gets AWS permissions: its service account is linked to the IAM role, the Pod Identity
+    // agent on its machine hands it temporary credentials for that role, and the role allows each service.
     const infraLinks = [
-      { from: "sa", to: "iam", label: "Pod Identity: pods act as this role", kind: "security" },
+      { from: "sa", to: "podid", label: "Pod Identity association: this name is linked to the IAM role", kind: "security" },
+      { from: "podid", to: "iam", label: "hands the pod temporary credentials for this role", kind: "security" },
       { from: "iam", to: "s3", label: "allows read/write", kind: "security" },
+      ...(o.agentic ? [{ from: "iam", to: "sqs", label: "allows taking and deleting messages", kind: "security" }] : []),
+      ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "allows calling the model", kind: "security" }] : []),
       { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control" },
       { from: "ecr", to: "pools", label: "image pull", kind: "data" },
       { from: "cm", to: "workloads", label: "mounted at /app", kind: "config" },

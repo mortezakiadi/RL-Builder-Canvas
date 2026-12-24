@@ -1850,9 +1850,21 @@
   // (ServiceAccount rl-trainer, ConfigMap rl-canvas-settings, Amazon S3 ...) is a link: click it and
   // that part lights up, with an arrow from the part you are looking at.
   // What a lit part does for the part you started from, one plain sentence (from the part's "relation" text).
-  function relationNotes(ids) {
-    return ids.map(id => { const n = nodeById(id); if (!n) return ""; const why = n.relation || (n.info || []).find(x => x && !/^(Pod spec|placement)/.test(x)) || "";
-      return why ? `${n.label}: ${why}` : ""; });
+  // The story the yellow box tells when a link lights parts up: a plain title, then one step per
+  // part in the order things happen, each naming the part you selected.
+  const REL_TOPIC = { access: "How {pod} gets permission to use AWS", image: "Where the program in {pod} comes from", settings: "Where {pod} gets its settings",
+    work: "How {pod} gets its work", data: "Where {pod} reads and writes files", outside: "What {pod} calls outside the cluster",
+    machine: "How {pod} gets a machine to run on", limits: "The limits on {pod}" };
+  function relationNotes(ids, fromId) {
+    const from = nodeById(fromId), pod = from ? from.label : "this part";
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const parts = ids.map(nodeById).filter(Boolean);
+    const told = parts.filter(n => n.rel).sort((a, b) => a.rel.order - b.rel.order);
+    const steps = told.map(n => cap(n.rel.say.replace(/\{pod\}/g, pod).replace(/\{self\}/g, n.label)));
+    parts.filter(n => !n.rel).forEach(n => { const why = (n.info || []).find(x => x && !/^(Pod spec|placement)/.test(x)); if (why) steps.push(`${n.label}: ${why}`); });
+    const topics = [...new Set(told.map(n => n.rel.topic))];
+    const title = topics.length === 1 ? REL_TOPIC[topics[0]].replace("{pod}", pod) : `How ${pod} uses ${parts.map(n => n.label).join(", ").replace(/, ([^,]*)$/, " and $1")}`;
+    return { title, steps };
   }
   function infoLines(lines, fromId) {
     const inf = document.createElement("div"); inf.className = "node-info";
@@ -1869,7 +1881,7 @@
       d.textContent = l;
       if (hits.length) {
         d.className += " info-link"; d.title = "Click to show " + hits.map(h => h.a).join(", ") + " on the canvas";
-        d.onclick = () => showHighlight({ label: l.trim(), notes: relationNotes(hits.map(h => h.id)), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
+        d.onclick = () => showHighlight({ label: l.trim(), story: relationNotes(hits.map(h => h.id), fromId), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
       }
       inf.appendChild(d);
     });
@@ -2844,7 +2856,7 @@
     }).join("\n");
     pre.querySelectorAll(".code-link").forEach(el => el.onclick = () => {
       const ids = el.dataset.to.split(" ");
-      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), notes: relationNotes(ids), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
+      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), story: relationNotes(ids, fromId), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
     });
   }
   function renderCode(body, code, title, fromId) {
@@ -2897,7 +2909,7 @@
     }));
     if (p.connect) design.edges.forEach(e => { if (nodes.has(e.source.node) && nodes.has(e.target.node)) pairs.push([e.source.node, e.target.node]); });
     if (!nodes.size) { toast("Those parts are not on the canvas any more.", "warn"); return; }
-    highlight = { label: p.label || "", notes: p.notes || [], nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links, edgeIds };
+    highlight = { label: p.label || "", notes: p.notes || [], story: p.story || null, nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links, edgeIds };
     render(); updateHighlightLabel();
     // bring the highlighted parts into view without zooming in past 100%
     const ns = [...nodes].map(nodeById), r = svg.getBoundingClientRect();
@@ -2932,8 +2944,10 @@
     if (!el) { el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el); }
     el.hidden = !highlight;
     if (highlight) {
-      const notes = (highlight.notes || []).filter(Boolean);
-      el.innerHTML = `<div><b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
+      const notes = (highlight.notes || []).filter(Boolean), st = highlight.story;
+      el.innerHTML = st && st.steps.length
+        ? `<div><b>${escapeHtml(st.title)}</b><ol class="hl-notes">${st.steps.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ol><div class="hl-src">The orange lines on the canvas show this path. You clicked: “${escapeHtml(highlight.label)}”</div></div> <button class="tb" id="hl-stop">Stop</button>`
+        : `<div><b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
       $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); };
     }
   }

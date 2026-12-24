@@ -379,3 +379,5 @@ path.edge.flowing.rev { animation-direction: reverse; }
 .code-link { cursor: pointer; display: inline-block; width: 100%; border-left: 3px solid #38bdf8; margin-left: -3px; background: rgba(56,189,248,.08); }
 .code-link:hover { background: rgba(56,189,248,.22); }
 .hl-label { max-width: 720px; align-items: flex-start; } .hl-notes { margin: 4px 0 0 16px; padding: 0; font-size: 12px; line-height: 1.45; } .hl-notes li { margin: 2px 0; }
+
+.hl-label ol.hl-notes { margin: 6px 0 0 18px; } .hl-notes li { margin: 4px 0; } .hl-src { margin-top: 6px; font-size: 11px; opacity: .75; }

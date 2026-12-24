@@ -554,26 +554,33 @@
       else if (/^vllm\d+$/.test(n.id)) n.aliases = ["vllm-" + n.id.slice(4) + "\\b", "vllm serve"];
       else if (ALIAS[n.id]) n.aliases = ALIAS[n.id];
     });
-    // What each part does for a pod that uses it, shown when a link lights it up.
+    // What each part does for the pod you selected, told as steps in the order they happen.
+    // {pod} is the selected part and {self} the part being described; "topic" names the story.
+    const hasId = (id) => nodes.some(n => n.id === id);
+    const allowed = ["read and write the S3 bucket"].concat(hasId("sqs") ? ["take and delete messages on the SQS queue"] : [], hasId("judge") ? ["call the judge model on Amazon Bedrock"] : []);
+    const andList = (xs) => xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : xs[0];
     const RELATION = {
-      sa: "the pod's identity inside Kubernetes. setup.sh links this ServiceAccount to the IAM role with EKS Pod Identity, so every pod that runs as it gets that role's permissions.",
-      podid: "runs on every machine. When code in the pod calls AWS, this agent hands it short-lived credentials for the IAM role linked to the pod's ServiceAccount, so no access keys are stored anywhere.",
-      iam: "says what those credentials may do: read and write the S3 bucket, use the trial queue, and call the Bedrock judge. Nothing else.",
-      s3: "holds the code bundle, the LoRA adapters, every trial and the results. Pods copy what they need from it and write their results back to it.",
-      sqs: "holds one message per try. The trainer puts the messages on it, and each trial pod takes exactly one.",
-      ecr: "holds the images the containers start from. The machine pulls the image when the pod starts.",
-      pvc: "the bucket name, the Region and your settings, given to every container as environment variables.",
-      secret: "holds HF_TOKEN. Kubernetes passes it to the containers as an environment variable; it is never in a file you download.",
-      cm: "the exported training script, mounted into the trainer's container at /app.",
-      quota: "caps how many GPUs and pods this namespace may ask for, so a mistake cannot start dozens of machines.",
-      netpol: "decides which pods may connect to which: only pods of this namespace may reach these pods.",
-      keda: "watches the queue length and starts one trial pod for each waiting message.",
-      karpenter: "starts a machine of the right type when a pod is waiting, and removes it 5 minutes after it is empty.",
-      nvidia: "tells Kubernetes how many GPUs each machine has, so a pod that asks for 1 GPU lands on a machine with a free one.",
-      judge: "a model on Amazon Bedrock, called over the API to score answers or check the agent's runs against the rules.",
-      hub: "where the base model is downloaded from when a pod starts.",
+      sa: { topic: "access", order: 1, say: "{pod} runs under the Kubernetes service account “{self}”. A service account is the name the cluster knows a pod by, and setup.sh tied this name to one IAM role." },
+      podid: { topic: "access", order: 2, say: "When {pod} calls AWS, the Pod Identity agent on the same machine checks that name and gives {pod} temporary credentials for that IAM role. No password or key is stored in the pod, and the credentials expire on their own." },
+      iam: { topic: "access", order: 3, say: `The IAM role lists what those credentials may do: ${andList(allowed)}. AWS refuses anything else.` },
+      ecr: { topic: "image", order: 4, say: "The program that runs inside {pod} is a container image stored in Amazon ECR. The machine downloads that image when the pod starts." },
+      pvc: { topic: "settings", order: 5, say: "{pod} reads the bucket name, the Region and your canvas settings from the ConfigMap “{self}”. Kubernetes hands them to the program as environment variables." },
+      secret: { topic: "settings", order: 6, say: "{pod} gets HF_TOKEN, the Hugging Face key for downloading models, from the Secret “{self}”. It arrives as an environment variable and is never written into the files you download." },
+      cm: { topic: "settings", order: 7, say: "The training script is stored in the ConfigMap “{self}” and shows up inside {pod} as a file in the /app folder." },
+      keda: { topic: "work", order: 8, say: "The KEDA add-on counts the messages waiting on the queue and starts one pod like {pod} for each message." },
+      sqs: { topic: "work", order: 9, say: "The SQS queue holds one message for every try the trainer wants. {pod} takes exactly one message, so each pod does exactly one try." },
+      s3: { topic: "data", order: 10, say: "{pod} reads its inputs from the S3 bucket and writes its results back there: the code, the trained adapters, the record of every try and the final scores." },
+      judge: { topic: "outside", order: 11, say: "{pod} sends text to a judge model on Amazon Bedrock, and the judge sends back a score or the rules that were broken." },
+      hub: { topic: "outside", order: 12, say: "{pod} downloads the base model from Hugging Face Hub when it starts." },
+      karpenter: { topic: "machine", order: 13, say: "When {pod} is waiting for room, the Karpenter add-on starts a machine of the right type, and removes that machine 5 minutes after it is empty." },
+      nvidia: { topic: "machine", order: 14, say: "The NVIDIA device plugin tells Kubernetes how many GPUs each machine has, so {pod} lands on a machine with a free GPU." },
+      quota: { topic: "limits", order: 15, say: "The quota “{self}” caps how many GPUs and pods this namespace may ask for, so a mistake cannot start dozens of machines." },
+      netpol: { topic: "limits", order: 16, say: "The network rules let only pods in this namespace connect to {pod}." },
     };
-    nodes.forEach(n => { if (RELATION[n.id]) n.relation = RELATION[n.id]; });
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    nodes.forEach(n => { const r = RELATION[n.id]; if (!r) return;
+      n.rel = r;
+      n.relation = cap(r.say.replace(/\{pod\}/g, "the pod").replace(/\{self\}/g, n.label)); });
     const keepXY = L.v === 2;   // positions saved before the nested drawing would pull parts out of their machines
     // A drawing saved before the nested one also had other names for the same ids: keep only its colours there.
     nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y", "label"] : []), "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });

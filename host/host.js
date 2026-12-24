@@ -858,7 +858,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=70";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=71";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1105,6 +1105,43 @@
   $("btn-wizard").onclick = openWizard;
   $("btn-new").onclick = () => { if (graph.nodes.length && !confirm("Start a new, empty design? Unsaved changes stay only in the autosave until you edit the new one.")) return; send("clear"); $("design-name").value = "Untitled pipeline"; graph = { nodes: [], edges: [] }; results = {}; saveResults(); updateCoverage(); };
   $("btn-open").onclick = openDesigns;
+  // Design documents: a logical design (the pipeline) and a physical design (how it runs on EKS),
+  // written as print-ready pages in a new window; Print > Save as PDF makes the PDF.
+  const pause = (ms) => new Promise(r => setTimeout(r, ms));
+  async function waitUntil(ok, ms) { const t0 = Date.now(); while (!ok() && Date.now() - t0 < ms) await pause(100); return ok(); }
+  const infraAllowed = () => !$("view-switch").hidden;
+  async function designDocHtml(kind) {
+    const g = await freshGraph(); graph = g; graph.name = $("design-name").value || "Untitled pipeline";
+    const name = graph.name, was = infraOn, appName = document.title;
+    let html;
+    if (kind === "physical") {
+      if (!infraOn) showInfra(); else drawInfraView();
+      await waitUntil(() => infraReady, 10000); await pause(1500);
+      const m = RLInfra.build(graph, cat, settingsFor(name));
+      const doc = RLInfraDiagram.toCanvas(m, infraLayouts()[name]);
+      html = RLDocs.physical({ m, doc, name, app: appName, snap: RLDocs.snapshot(infraFrame.contentWindow) });
+    } else {
+      if (infraOn) setView("pipeline");
+      await pause(600);
+      html = RLDocs.logical({ graph, cat, A: RLAssistant, name, app: appName, snap: RLDocs.snapshot(frame.contentWindow) });
+    }
+    if (was !== infraOn) { if (was) showInfra(); else setView("pipeline"); }
+    return html;
+  }
+  window.RLDesignDocHtml = designDocHtml;
+  async function openDesignDoc(kind) {
+    closeModal();
+    const w = window.open("", "_blank");
+    if (!w) { alert("The browser blocked the new window. Allow pop-ups for this page and try again."); return; }
+    w.document.write("<p style='font:14px -apple-system,sans-serif;padding:30px'>Writing the design document…</p>");
+    let html;
+    try { html = await designDocHtml(kind); } catch (e) { w.document.body.innerHTML = `<p style="padding:30px">Could not write the document: ${esc(e.message)}</p>`; return; }
+    w.document.open(); w.document.write(html.replace("</body>", `<script>setTimeout(function(){print()},500)<\/script></body>`)); w.document.close();
+  }
+  $("btn-docs").onclick = () => modal("Design documents (PDF)", `<p>Each document opens in a new window with its diagram, tables and settings, and the print dialog opens. Choose <b>Save as PDF</b> there.</p>
+    <div class="sc-actions"><button class="primary" id="doc-logical">Logical design</button>${infraAllowed() ? ` <button class="primary" id="doc-physical">Physical design</button>` : ""}</div>
+    <p class="dim"><b>Logical design:</b> the pipeline, every part with its settings, every connection, coverage and checks.${infraAllowed() ? "<br><b>Physical design:</b> how it runs on Amazon EKS: AWS services, node pools, machines, pods and containers, every numbered connection, and the kit's configuration files." : ""}</p>`);
+  document.addEventListener("click", (e) => { const t = e.target.closest && e.target.closest("#doc-logical, #doc-physical"); if (t) openDesignDoc(t.id === "doc-logical" ? "logical" : "physical"); });
   $("btn-save").onclick = saveDesign;
   $("btn-export").onclick = () => { send("request_graph", "export"); };
   $("btn-run").onclick = openRun;

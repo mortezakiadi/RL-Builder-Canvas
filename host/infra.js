@@ -1049,10 +1049,17 @@ if aws ecr describe-images --repository-name rl-canvas-trainer --image-ids image
       --environment "type=LINUX_CONTAINER,image=aws/codebuild/standard:7.0,computeType=BUILD_GENERAL1_LARGE,privilegedMode=true,environmentVariables=[{name=REGISTRY,value=$REGISTRY},{name=IMAGE_TAG,value=$IMAGE_TAG}]" \\
       --tags key=created-by,value=rl-post-training-canvas >/dev/null
   fi
-  B=$(aws codebuild start-build --project-name "$BUILD_PROJECT" --query build.id --output text)
-  echo "building $B (about 15 minutes)"
-  while true; do S=$(aws codebuild batch-get-builds --ids "$B" --query 'builds[0].buildStatus' --output text); [ "$S" != IN_PROGRESS ] && break; sleep 30; done
-  echo "build: $S"; [ "$S" = SUCCEEDED ] || { echo "See the build log in the CodeBuild console: $BUILD_PROJECT"; exit 1; }
+  # A role or policy made seconds ago takes a little while to work everywhere in IAM. A build that fails
+  # before it starts (CLIENT_ERROR while queued or provisioning) is tried again, up to 3 times.
+  for TRY in 1 2 3; do
+    B=$(aws codebuild start-build --project-name "$BUILD_PROJECT" --query build.id --output text)
+    echo "building $B (about 15 minutes)"
+    while true; do S=$(aws codebuild batch-get-builds --ids "$B" --query 'builds[0].buildStatus' --output text); [ "$S" != IN_PROGRESS ] && break; sleep 30; done
+    EARLY=$(aws codebuild batch-get-builds --ids "$B" --query "builds[0].phases[?phaseStatus=='CLIENT_ERROR' && (phaseType=='QUEUED' || phaseType=='PROVISIONING')] | length(@)" --output text)
+    if [ "$S" != SUCCEEDED ] && [ "$EARLY" != 0 ] && [ "$TRY" -lt 3 ]; then echo "the build could not start yet (new IAM permissions still spreading); trying again in 30 seconds"; sleep 30; continue; fi
+    break
+  done
+  echo "build: $S"; [ "$S" = SUCCEEDED ] || { echo "Build log: aws logs tail /aws/codebuild/$BUILD_PROJECT --since 1h, or the CodeBuild console: $BUILD_PROJECT"; exit 1; }
 fi
 
 step "EKS Auto Mode cluster"

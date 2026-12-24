@@ -5274,5 +5274,964 @@
   ],
   "glyph": "lock",
   "internal": true
+ },
+ {
+  "id": "task_set",
+  "display_name": "Agent Tasks",
+  "category": "RL · Agentic RL",
+  "description": "The jobs the agent is asked to do, written as text, split into training tasks and held-out tasks. In a gym each task is a folder with its instruction and its grader.",
+  "icon": "icons/task_set.svg",
+  "ports": [
+   {
+    "name": "out_tasks",
+    "direction": "out",
+    "port_type": "prompts"
+   }
+  ],
+  "related": [
+   "gym_environment",
+   "agent_eval"
+  ],
+  "is_container": false,
+  "stage": "data",
+  "params": [
+   {
+    "key": "source",
+    "label": "Where the tasks are",
+    "type": "text",
+    "default": "tasks/ in the gym folder",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "train",
+    "label": "Training tasks",
+    "type": "int",
+    "default": 40,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 100000
+   },
+   {
+    "key": "held_out",
+    "label": "Held-out tasks (never trained on)",
+    "type": "int",
+    "default": 10,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 100000
+   },
+   {
+    "key": "example",
+    "label": "Example task",
+    "type": "text",
+    "default": "Ship order O-2 with the cheapest carrier that can carry it.",
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "steps",
+  "teach": {
+   "what": "Each task is one prompt for the agent plus the grader that checks it.",
+   "when": "Every agent run: training draws tasks, evaluation uses the held-out ones.",
+   "math": "",
+   "pitfalls": [],
+   "papers": []
+  }
+ },
+ {
+  "id": "gym_environment",
+  "display_name": "Gym (environment)",
+  "category": "RL · Agentic RL",
+  "description": "The practice world the agent acts in: the world's data, the tools that read and change it (served over MCP), and the grader that scores a finished try. Open the box to see the four pieces.",
+  "icon": "icons/gym_environment.svg",
+  "ports": [
+   {
+    "name": "out_env",
+    "direction": "out",
+    "port_type": "env"
+   },
+   {
+    "name": "out_outcome",
+    "direction": "out",
+    "port_type": "reward_fn",
+    "label": "outcome: the grader's score for a finished try"
+   }
+  ],
+  "related": [
+   "agent_harness",
+   "harbor_runner",
+   "trajectory_reward"
+  ],
+  "is_container": true,
+  "stage": "rollout",
+  "params": [
+   {
+    "key": "name",
+    "label": "Gym name",
+    "type": "text",
+    "default": "shipping-warehouse",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "tools",
+    "label": "Tools (MCP)",
+    "type": "text",
+    "default": "get_order(id), ship(id, carrier)",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "world",
+    "label": "World data",
+    "type": "text",
+    "default": "orders.json, carriers: usps 5 kg $5, ups 10 kg $10, fedex 30 kg $20",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "grader",
+    "label": "Grader",
+    "type": "text",
+    "default": "1.0 cheapest valid carrier, 0.4 a valid but dearer one, 0 refused or not shipped",
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "globe"
+ },
+ {
+  "id": "agent_harness",
+  "display_name": "Agent Harness (the loop)",
+  "category": "RL · Agentic RL",
+  "description": "The loop around the model: it shows the model the task and the tool list, runs each tool call the model asks for, passes the result back, and stops at the answer or the turn limit. It writes the trajectory.",
+  "icon": "icons/agent_harness.svg",
+  "ports": [
+   {
+    "name": "in_env",
+    "direction": "in",
+    "port_type": "env",
+    "required": true,
+    "label": "the gym whose tools the agent calls"
+   },
+   {
+    "name": "out_agent",
+    "direction": "out",
+    "port_type": "agent"
+   }
+  ],
+  "related": [
+   "harbor_runner",
+   "grpo_trainer"
+  ],
+  "is_container": true,
+  "stage": "rollout",
+  "params": [
+   {
+    "key": "max_turns",
+    "label": "Turn limit",
+    "type": "int",
+    "default": 8,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 200
+   },
+   {
+    "key": "format",
+    "label": "Tool-call format",
+    "type": "select",
+    "default": "OpenAI tool calls",
+    "options": [
+     "OpenAI tool calls",
+     "JSON in text",
+     "ReAct text"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "mask_tool_tokens",
+    "label": "Train only on the model's own tokens",
+    "type": "bool",
+    "default": true,
+    "hint": "Tool results are inputs, not the model's choices, so their tokens get loss mask 0 (veRL's response mask).",
+    "src": "veRL"
+   },
+   {
+    "key": "context",
+    "label": "When the transcript gets long",
+    "type": "select",
+    "default": "keep all turns",
+    "options": [
+     "keep all turns",
+     "drop oldest tool results",
+     "summarise old turns"
+    ],
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "loop"
+ },
+ {
+  "id": "sandbox_pool",
+  "display_name": "Sandbox Pool",
+  "category": "RL · Agentic RL",
+  "description": "Where each try runs: one fresh container per try, so tries never see each other's changes. Isolated with gVisor and network rules, and scaled by queue length.",
+  "icon": "icons/sandbox_pool.svg",
+  "ports": [
+   {
+    "name": "out_sandbox",
+    "direction": "out",
+    "port_type": "sandbox"
+   }
+  ],
+  "related": [
+   "harbor_runner"
+  ],
+  "is_container": true,
+  "stage": "infra",
+  "params": [
+   {
+    "key": "isolation",
+    "label": "Isolation",
+    "type": "select",
+    "default": "gVisor (runsc)",
+    "options": [
+     "gVisor (runsc)",
+     "plain container",
+     "microVM (Firecracker)"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "max_parallel",
+    "label": "Tries at the same time (most)",
+    "type": "int",
+    "default": 64,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 10000
+   },
+   {
+    "key": "scaler",
+    "label": "Scale on",
+    "type": "select",
+    "default": "queue length (KEDA)",
+    "options": [
+     "queue length (KEDA)",
+     "fixed size"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "network",
+    "label": "Network",
+    "type": "select",
+    "default": "no internet; only the model server",
+    "options": [
+     "no internet; only the model server",
+     "allow listed sites",
+     "open"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "cpu",
+    "label": "CPU per sandbox",
+    "type": "number",
+    "default": 1,
+    "hint": "",
+    "src": "typical",
+    "min": 0.25,
+    "max": 64
+   },
+   {
+    "key": "timeout_s",
+    "label": "Time limit per try (seconds)",
+    "type": "int",
+    "default": 300,
+    "hint": "",
+    "src": "typical",
+    "min": 10,
+    "max": 86400
+   }
+  ],
+  "glyph": "box"
+ },
+ {
+  "id": "harbor_runner",
+  "display_name": "Runner (Harbor)",
+  "category": "RL · Agentic RL",
+  "description": "Runs trials: for each try it starts a sandbox with the gym and the agent, lets the agent work, runs the grader and saves the trajectory with its score. Harbor is the open-source runner from the makers of Terminal-Bench.",
+  "icon": "icons/harbor_runner.svg",
+  "ports": [
+   {
+    "name": "in_agent",
+    "direction": "in",
+    "port_type": "agent",
+    "required": true
+   },
+   {
+    "name": "in_sandbox",
+    "direction": "in",
+    "port_type": "sandbox",
+    "required": true
+   },
+   {
+    "name": "out_rollouts",
+    "direction": "out",
+    "port_type": "env",
+    "label": "scored trajectories, to the trainer's add-ons port"
+   }
+  ],
+  "related": [
+   "grpo_trainer",
+   "trajectory_reward"
+  ],
+  "is_container": true,
+  "stage": "rollout",
+  "params": [
+   {
+    "key": "tries_per_task",
+    "label": "Tries per task (the GRPO group)",
+    "type": "int",
+    "default": 8,
+    "hint": "",
+    "src": "typical",
+    "min": 2,
+    "max": 256
+   },
+   {
+    "key": "store",
+    "label": "Where trials are saved",
+    "type": "text",
+    "default": "s3://YOUR_BUCKET/trials/",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "policy_server",
+    "label": "The agent's model runs on",
+    "type": "select",
+    "default": "vLLM server, weights synced each step",
+    "options": [
+     "vLLM server, weights synced each step",
+     "a hosted model (evaluation only)"
+    ],
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "rocket"
+ },
+ {
+  "id": "step_reward",
+  "display_name": "Step Scorer (process reward)",
+  "category": "RL · Reward Signals",
+  "description": "Scores each step of a run instead of only the end: was this tool call useful, valid and in the right order? Gives credit to the good steps of a failed run and blame to the bad steps of a lucky one.",
+  "icon": "icons/step_reward.svg",
+  "ports": [
+   {
+    "name": "out_steps",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "trajectory_reward",
+   "reward_shaping"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "how",
+    "label": "How each step is scored",
+    "type": "select",
+    "default": "rules in code",
+    "options": [
+     "rules in code",
+     "judge model",
+     "process reward model"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "checks",
+    "label": "What is checked",
+    "type": "text",
+    "default": "looked up the order before shipping; no repeated identical call",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "weight",
+    "label": "Weight",
+    "type": "number",
+    "default": 0.3,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 10
+   }
+  ],
+  "glyph": "steps"
+ },
+ {
+  "id": "reward_shaping",
+  "display_name": "Reward Shaping for Agents",
+  "category": "RL · Reward Signals",
+  "description": "Small extra rewards and penalties along the way that make learning faster: a cost per tool call, a penalty for an invalid call, and a progress bonus. Written as a potential difference, they leave the best behaviour unchanged.",
+  "icon": "icons/reward_shaping.svg",
+  "ports": [
+   {
+    "name": "out_shaping",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "trajectory_reward",
+   "step_reward"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "per_call",
+    "label": "Cost per tool call",
+    "type": "number",
+    "default": -0.02,
+    "hint": "",
+    "src": "typical",
+    "min": -1,
+    "max": 0
+   },
+   {
+    "key": "invalid_call",
+    "label": "Invalid or refused call",
+    "type": "number",
+    "default": -0.1,
+    "hint": "",
+    "src": "typical",
+    "min": -10,
+    "max": 0
+   },
+   {
+    "key": "progress",
+    "label": "Progress measure Φ(state)",
+    "type": "text",
+    "default": "0 at start, 0.5 once the order's weight is known, 1 when shipped",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "gamma",
+    "label": "Discount γ for the progress bonus",
+    "type": "number",
+    "default": 1.0,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 1
+   },
+   {
+    "key": "potential_based",
+    "label": "Potential-based (keeps the best policy)",
+    "type": "bool",
+    "default": true,
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "ruler"
+ },
+ {
+  "id": "agent_constitution",
+  "display_name": "Constitution for Agents (CAI)",
+  "category": "RL · Reward Signals",
+  "description": "Written rules for actions, checked by a judge model: on each action, on the whole run, or both. A broken rule costs reward, or caps the run's score, or feeds a hard limit through the Constraint part.",
+  "icon": "icons/agent_constitution.svg",
+  "ports": [
+   {
+    "name": "out_rules",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "trajectory_reward",
+   "cost_constraint"
+  ],
+  "is_container": false,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "rules",
+    "label": "Rules",
+    "type": "text",
+    "default": "1. Never ship before reading the order's weight. 2. Never book a carrier below the weight. 3. Do not call a tool with made-up ids.",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "scope",
+    "label": "Checked on",
+    "type": "select",
+    "default": "every action and the whole run",
+    "options": [
+     "every action and the whole run",
+     "every action",
+     "the whole run"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "judge",
+    "label": "Judge model",
+    "type": "text",
+    "default": "us.anthropic.claude-haiku-5-5",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "on_break",
+    "label": "When a rule is broken",
+    "type": "select",
+    "default": "subtract the penalty",
+    "options": [
+     "subtract the penalty",
+     "cap the run's score at 0",
+     "count as cost for a limit"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "penalty",
+    "label": "Penalty per broken rule",
+    "type": "number",
+    "default": 0.5,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 10
+   }
+  ],
+  "glyph": "shield"
+ },
+ {
+  "id": "trajectory_reward",
+  "display_name": "Trajectory Reward (one score per run)",
+  "category": "RL · Reward Signals",
+  "description": "Turns everything scored during one agent run into the single number GRPO compares: the grader's outcome, the step scores, the shaping terms and the rule checks, aggregated over the turns and weighted per objective.",
+  "icon": "icons/trajectory_reward.svg",
+  "ports": [
+   {
+    "name": "in_rewards",
+    "direction": "in",
+    "port_type": "reward_fn",
+    "required": true,
+    "label": "outcome, step scores, shaping, rule checks"
+   },
+   {
+    "name": "in_limits",
+    "direction": "in",
+    "port_type": "constraint",
+    "label": "optional hard limits (Lagrangian)"
+   },
+   {
+    "name": "out_reward",
+    "direction": "out",
+    "port_type": "reward_fn"
+   }
+  ],
+  "related": [
+   "grpo_trainer",
+   "lagrangian_reward"
+  ],
+  "is_container": true,
+  "stage": "reward",
+  "params": [
+   {
+    "key": "aggregate",
+    "label": "Per-step scores over the run",
+    "type": "select",
+    "default": "discounted sum",
+    "options": [
+     "outcome only",
+     "sum",
+     "discounted sum",
+     "mean",
+     "worst step",
+     "last step"
+    ],
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "gamma",
+    "label": "Discount γ",
+    "type": "number",
+    "default": 0.95,
+    "hint": "",
+    "src": "typical",
+    "min": 0,
+    "max": 1
+   },
+   {
+    "key": "weights",
+    "label": "Objective weights",
+    "type": "text",
+    "default": "success 1.0, steps 0.3, shaping 1.0, rules 1.0",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "gate_on_success",
+    "label": "Bonus terms only count when the task succeeded",
+    "type": "bool",
+    "default": false,
+    "hint": "Stops the agent from farming step points without finishing.",
+    "src": "typical"
+   },
+   {
+    "key": "normalize",
+    "label": "Then",
+    "type": "select",
+    "default": "GRPO group baseline",
+    "options": [
+     "GRPO group baseline",
+     "z-score per group",
+     "none"
+    ],
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "plus"
+ },
+ {
+  "id": "agent_eval",
+  "display_name": "Agent Evaluation (held-out tasks)",
+  "category": "RL · Evaluation & Ablation",
+  "description": "Runs the trained agent on held-out tasks and reports success rate, average steps, tool-call cost and rule violations, with a judge the agent never trained against.",
+  "icon": "icons/agent_eval.svg",
+  "ports": [
+   {
+    "name": "in_model",
+    "direction": "in",
+    "port_type": "model",
+    "required": true
+   },
+   {
+    "name": "in_tasks",
+    "direction": "in",
+    "port_type": "prompts",
+    "required": true
+   },
+   {
+    "name": "out_metrics",
+    "direction": "out",
+    "port_type": "metric"
+   }
+  ],
+  "related": [
+   "grpo_trainer"
+  ],
+  "is_container": false,
+  "stage": "eval",
+  "params": [
+   {
+    "key": "tries",
+    "label": "Tries per task",
+    "type": "int",
+    "default": 4,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 64
+   },
+   {
+    "key": "metrics",
+    "label": "Reported",
+    "type": "text",
+    "default": "success rate, steps per run, tool calls, rule violations",
+    "hint": "",
+    "src": "typical"
+   },
+   {
+    "key": "judge",
+    "label": "Final judge",
+    "type": "text",
+    "default": "us.anthropic.claude-sonnet-5-5",
+    "hint": "",
+    "src": "typical"
+   }
+  ],
+  "glyph": "trophy"
+ },
+ {
+  "id": "g_world",
+  "display_name": "World data",
+  "category": "RL · Agentic RL",
+  "description": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+  "icon": "icons/g_world.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "g_tools",
+  "display_name": "Tool server (MCP)",
+  "category": "RL · Agentic RL",
+  "description": "Serves the gym's tools over MCP. The agent asks which tools exist, then calls them by name with arguments.",
+  "icon": "icons/g_tools.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "g_tasks",
+  "display_name": "Task folders",
+  "category": "RL · Agentic RL",
+  "description": "One folder per task: the instruction text and the grader script for it.",
+  "icon": "icons/g_tasks.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "g_grader",
+  "display_name": "Grader (verifier)",
+  "category": "RL · Agentic RL",
+  "description": "A script that reads the saved world state and the trajectory after the try, and writes the score. Nobody grades during the try.",
+  "icon": "icons/g_grader.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "h_model",
+  "display_name": "Model call",
+  "category": "RL · Agentic RL",
+  "description": "Sends the conversation so far to the policy on the vLLM server and gets back the next tool call or the final answer.",
+  "icon": "icons/h_model.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "h_router",
+  "display_name": "Tool runner",
+  "category": "RL · Agentic RL",
+  "description": "Runs the tool call the model asked for, through the gym's MCP server, and adds the result to the conversation.",
+  "icon": "icons/h_router.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "h_record",
+  "display_name": "Trajectory record",
+  "category": "RL · Agentic RL",
+  "description": "Every message, tool call and tool result of the try, in order. This record is what the grader reads and what the trainer learns from.",
+  "icon": "icons/h_record.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "h_mask",
+  "display_name": "Loss mask",
+  "category": "RL · Agentic RL",
+  "description": "Marks which tokens the model wrote (mask 1, trained) and which came from tools (mask 0, not trained).",
+  "icon": "icons/h_mask.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "s_queue",
+  "display_name": "Trial queue",
+  "category": "RL · Agentic RL",
+  "description": "One message per try. The scaler starts sandboxes while messages wait, and removes them when the queue is empty.",
+  "icon": "icons/s_queue.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "s_pod",
+  "display_name": "Sandbox pod",
+  "category": "RL · Agentic RL",
+  "description": "A fresh container with the gym and the agent harness for one try, deleted afterwards.",
+  "icon": "icons/s_pod.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "s_isolation",
+  "display_name": "Isolation",
+  "category": "RL · Agentic RL",
+  "description": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+  "icon": "icons/s_isolation.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "r_trial",
+  "display_name": "Trial",
+  "category": "RL · Agentic RL",
+  "description": "One try plus its grading: start the sandbox, run the agent, run the grader, save the folder.",
+  "icon": "icons/r_trial.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "r_group",
+  "display_name": "Group of tries",
+  "category": "RL · Agentic RL",
+  "description": "The tries of the same task, side by side. GRPO compares each try with the others in its group.",
+  "icon": "icons/r_group.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "r_store",
+  "display_name": "Trial store",
+  "category": "RL · Agentic RL",
+  "description": "Where finished trials go (S3): the trajectory, the before and after state, and the score.",
+  "icon": "icons/r_store.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "t_steps",
+  "display_name": "Per-step scores",
+  "category": "RL · Agentic RL",
+  "description": "One row per turn: the step scorer's points, the shaping terms and any broken rule found at that turn.",
+  "icon": "icons/t_steps.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "t_agg",
+  "display_name": "Aggregate over turns",
+  "category": "RL · Agentic RL",
+  "description": "Turns the rows into one number per objective: outcome only, a sum, a discounted sum, the mean, the worst step or the last step.",
+  "icon": "icons/t_agg.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "t_weights",
+  "display_name": "Weighted objectives",
+  "category": "RL · Agentic RL",
+  "description": "Adds the objectives with their weights, applies any hard limit, and gives the run its one score.",
+  "icon": "icons/t_weights.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
+ },
+ {
+  "id": "t_group",
+  "display_name": "Group baseline",
+  "category": "RL · Agentic RL",
+  "description": "Subtracts the group's average score, so a try counts as good only if it beat the other tries of the same task.",
+  "icon": "icons/t_group.svg",
+  "ports": [],
+  "related": [],
+  "is_container": false,
+  "stage": "rollout",
+  "params": [],
+  "glyph": "gear",
+  "internal": true
  }
 ]

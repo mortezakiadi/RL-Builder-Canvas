@@ -672,15 +672,15 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 6
-    },
-    {
-     "id": "fw_trl",
-     "port": "in_addons",
-     "n": 6
+     "n": 7
     },
     {
      "id": "gpu_pool",
+     "port": "in_addons",
+     "n": 7
+    },
+    {
+     "id": "fw_trl",
      "port": "in_addons",
      "n": 6
     },
@@ -728,6 +728,26 @@
      "id": "pareto_sweep",
      "port": "in_addons",
      "n": 1
+    },
+    {
+     "id": "task_set",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "trajectory_reward",
+     "port": "in_reward",
+     "n": 1
+    },
+    {
+     "id": "harbor_runner",
+     "port": "in_addons",
+     "n": 1
+    },
+    {
+     "id": "fw_verl",
+     "port": "in_addons",
+     "n": 1
     }
    ],
    "before": [
@@ -760,9 +780,15 @@
      "id": "safety_eval",
      "port": "in_model",
      "n": 1
+    },
+    {
+     "id": "agent_eval",
+     "port": "in_model",
+     "n": 1
     }
    ],
    "scenarios": [
+    "agentic_shipping",
     "grpo_rlvr",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
@@ -3948,12 +3974,12 @@
    "after": [],
    "before": [
     {
-     "id": "sft_trainer",
+     "id": "grpo_trainer",
      "port": "in_model",
-     "n": 6
+     "n": 7
     },
     {
-     "id": "grpo_trainer",
+     "id": "sft_trainer",
      "port": "in_model",
      "n": 6
     },
@@ -3999,6 +4025,7 @@
     }
    ],
    "scenarios": [
+    "agentic_shipping",
     "best_of_n_prm",
     "classic_rlhf_ppo",
     "grpo_rlvr",
@@ -4447,8 +4474,16 @@
   "where": {
    "group": "RL · Frameworks & Infra",
    "after": [],
-   "before": [],
-   "scenarios": []
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
   }
  },
  "gpu_pool": {
@@ -4463,10 +4498,11 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 6
+     "n": 7
     }
    ],
    "scenarios": [
+    "agentic_shipping",
     "grpo_rlvr",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
@@ -5065,6 +5101,852 @@
     "modpo_front",
     "pareto_reward_weights"
    ]
+  }
+ },
+ "task_set": {
+  "plain": "The jobs for the agent. Each is a short instruction plus a grader. Keep some tasks aside that training never sees, so the evaluation measures real skill, not memory.",
+  "example": "40 training tasks like \"Ship order O-2 with the cheapest carrier that can carry it.\" and 10 held-out tasks with orders the agent never saw.",
+  "role": "Feeds the trainer's prompts input, and the held-out part feeds Agent Evaluation.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_prompts",
+     "n": 1
+    },
+    {
+     "id": "agent_eval",
+     "port": "in_tasks",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "gym_environment": {
+  "plain": "A gym is a folder: the world's data, the tools that read and change it, the tasks and a grader. The agent changes the world only through the tools, and the grader scores the world at the end.",
+  "example": "Order O-2 weighs 8 kg. Shipping it with ups (max 10 kg, $10) scores 1.0, with fedex (max 30 kg, $20) 0.4 because it works but costs more, and with usps (max 5 kg) 0 because the booking is refused and the try ends.",
+  "role": "Its tools go to the Agent Harness; its grader's score is the outcome reward for the Trajectory Reward.",
+  "parts": {},
+  "order": [],
+  "box": [
+   {
+    "ref": "world",
+    "type_id": "g_world",
+    "role": "noweights",
+    "why": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+    "allowed": [
+     "g_world"
+    ],
+    "active_when": null,
+    "relation": "tools read and change the data"
+   },
+   {
+    "ref": "tools",
+    "type_id": "g_tools",
+    "role": "noweights",
+    "why": "Serves the gym's tools over MCP. The agent asks which tools exist, then calls them by name with arguments.",
+    "allowed": [
+     "g_tools"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "tasks",
+    "type_id": "g_tasks",
+    "role": "noweights",
+    "why": "One folder per task: the instruction text and the grader script for it.",
+    "allowed": [
+     "g_tasks"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "grader",
+    "type_id": "g_grader",
+    "role": "noweights",
+    "why": "A script that reads the saved world state and the trajectory after the try, and writes the score. Nobody grades during the try.",
+    "allowed": [
+     "g_grader"
+    ],
+    "active_when": null,
+    "relation": "state after the try"
+   }
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [
+    {
+     "id": "agent_harness",
+     "port": "in_env",
+     "n": 1
+    },
+    {
+     "id": "trajectory_reward",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "agent_harness": {
+  "tex": [
+   "\\mathcal{L} = -\\frac{1}{\\sum_i [[mask]]}\\sum_i [[mask]]\\,A\\,\\log [[pi]](\\text{token}_i)"
+  ],
+  "plain": "The loop that turns a model into an agent. Only the tokens the model wrote are trained on: {{mask:the loss mask}} is 1 for them and 0 for tool results, which the model did not choose.",
+  "example": "A try with 2 tool calls has 120 tokens the model wrote and 40 tokens of tool results. All 160 are in the conversation, but only the 120 get a gradient.",
+  "role": "Takes the gym's tools; the Runner runs it inside each sandbox.",
+  "parts": {
+   "mask": {
+    "tex": "m_i",
+    "color": "#22d3ee",
+    "name": "The loss mask of token i",
+    "what": "1 if the model wrote token i, 0 if the token came from a tool result."
+   },
+   "pi": {
+    "tex": "\\pi_\\theta",
+    "color": "#fb923c",
+    "name": "The policy: the model you are training",
+    "say": "pi sub theta: \"pie\" then \"THAY-tuh\"",
+    "what": "π (pi) here is not 3.14. It means \"the model's probability\". The small θ (theta) underneath stands for the model's current weights. So π_θ(y | x) reads: how likely the model, as it is right now, is to write answer y for prompt x."
+   }
+  },
+  "order": [
+   "mask",
+   "pi"
+  ],
+  "box": [
+   {
+    "ref": "model",
+    "type_id": "h_model",
+    "role": "synced",
+    "why": "Sends the conversation so far to the policy on the vLLM server and gets back the next tool call or the final answer.",
+    "allowed": [
+     "h_model"
+    ],
+    "active_when": null,
+    "relation": "tool result"
+   },
+   {
+    "ref": "router",
+    "type_id": "h_router",
+    "role": "noweights",
+    "why": "Runs the tool call the model asked for, through the gym's MCP server, and adds the result to the conversation.",
+    "allowed": [
+     "h_router"
+    ],
+    "active_when": null,
+    "relation": "next tool call"
+   },
+   {
+    "ref": "record",
+    "type_id": "h_record",
+    "role": "noweights",
+    "why": "Every message, tool call and tool result of the try, in order. This record is what the grader reads and what the trainer learns from.",
+    "allowed": [
+     "h_record"
+    ],
+    "active_when": null,
+    "relation": "every turn written down"
+   },
+   {
+    "ref": "mask",
+    "type_id": "h_mask",
+    "role": "noweights",
+    "why": "Marks which tokens the model wrote (mask 1, trained) and which came from tools (mask 0, not trained).",
+    "allowed": [
+     "h_mask"
+    ],
+    "active_when": null,
+    "relation": "model tokens 1, tool tokens 0"
+   }
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [
+    {
+     "id": "gym_environment",
+     "port": "in_env",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "harbor_runner",
+     "port": "in_agent",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "sandbox_pool": {
+  "plain": "Each try needs its own clean copy of the world, or one try's changes would leak into the next. A queue holds the tries waiting to run, and KEDA starts sandbox pods while the queue has messages.",
+  "example": "A step with 8 tasks and 8 tries each puts 64 messages in the queue. With at most 64 sandboxes, all 64 run at once and the queue is empty after about one try's time.",
+  "role": "Gives the Runner somewhere safe to run tries. On EKS: SQS queue, KEDA ScaledJob, gVisor runtime, network rules.",
+  "parts": {},
+  "order": [],
+  "box": [
+   {
+    "ref": "queue",
+    "type_id": "s_queue",
+    "role": "noweights",
+    "why": "One message per try. The scaler starts sandboxes while messages wait, and removes them when the queue is empty.",
+    "allowed": [
+     "s_queue"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "pod",
+    "type_id": "s_pod",
+    "role": "noweights",
+    "why": "A fresh container with the gym and the agent harness for one try, deleted afterwards.",
+    "allowed": [
+     "s_pod"
+    ],
+    "active_when": null,
+    "relation": "one pod per waiting try"
+   },
+   {
+    "ref": "isolation",
+    "type_id": "s_isolation",
+    "role": "noweights",
+    "why": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+    "allowed": [
+     "s_isolation"
+    ],
+    "active_when": null,
+    "relation": null
+   }
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [
+    {
+     "id": "harbor_runner",
+     "port": "in_sandbox",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "harbor_runner": {
+  "plain": "The runner does the same thing for every try: start a sandbox, let the agent work, run the grader, save the trial. Because every gym has the same shape, one runner can run any gym and scores can be compared.",
+  "example": "8 tries per task is the GRPO group. If 3 of 8 tries ship with ups (1.0), 4 with fedex (0.4) and 1 fails (0), the group average is (3 + 1.6 + 0) / 8 = 0.575.",
+  "role": "Its scored trajectories go to the trainer's add-ons port, in place of single answers.",
+  "parts": {},
+  "order": [],
+  "box": [
+   {
+    "ref": "trial",
+    "type_id": "r_trial",
+    "role": "noweights",
+    "why": "One try plus its grading: start the sandbox, run the agent, run the grader, save the folder.",
+    "allowed": [
+     "r_trial"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "group",
+    "type_id": "r_group",
+    "role": "noweights",
+    "why": "The tries of the same task, side by side. GRPO compares each try with the others in its group.",
+    "allowed": [
+     "r_group"
+    ],
+    "active_when": null,
+    "relation": "8 tries of the same task"
+   },
+   {
+    "ref": "store",
+    "type_id": "r_store",
+    "role": "noweights",
+    "why": "Where finished trials go (S3): the trajectory, the before and after state, and the score.",
+    "allowed": [
+     "r_store"
+    ],
+    "active_when": null,
+    "relation": "trajectory + score saved"
+   }
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [
+    {
+     "id": "agent_harness",
+     "port": "in_agent",
+     "n": 1
+    },
+    {
+     "id": "sandbox_pool",
+     "port": "in_sandbox",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_addons",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "step_reward": {
+  "plain": "A score for each step, not only the end. It tells the trainer which actions in a run were good, which matters when runs are long and success is rare.",
+  "example": "A run that calls ship without looking up the weight first, and gets lucky, still loses the step points for skipping the lookup.",
+  "role": "One of the inputs of the Trajectory Reward. Lightman et al. 2023 (arXiv 2305.20050) showed step-level checks beat outcome-only checks for maths.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "trajectory_reward",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "reward_shaping": {
+  "tex": [
+   "F([[st]], s_{t+1}) = [[gam]]\\,[[Phi]](s_{t+1}) - [[Phi]]([[st]])"
+  ],
+  "plain": "Shaping adds small points along the way. Written as {{gam:γ}} times the next state's {{Phi:progress}} minus this state's progress, the extra points add up to a fixed amount over any run, so they speed learning without changing which behaviour is best (Ng, Harada and Russell, 1999).",
+  "example": "With Φ = 0, then 0.5 after get_order, then 1 after ship, and γ = 1: the two steps earn 0.5 and 0.5. A run that loops on get_order earns 0 for the repeats, and the per-call cost of -0.02 makes each repeat cost a little.",
+  "role": "One of the inputs of the Trajectory Reward.",
+  "parts": {
+   "st": {
+    "tex": "s_t",
+    "color": "#cbd5e1",
+    "name": "The state after turn t",
+    "what": "What the world looks like after the agent's t-th action."
+   },
+   "gam": {
+    "tex": "\\gamma",
+    "color": "#38bdf8",
+    "name": "Gamma: the discount",
+    "say": "gamma: \"GAM-uh\"",
+    "what": "γ (gamma) is a number between 0 and 1. A step t turns later counts γ^t as much. With γ = 0.95, the 10th turn counts about 0.6 as much as the first."
+   },
+   "Phi": {
+    "tex": "\\Phi",
+    "color": "#c084fc",
+    "name": "Phi: the progress measure",
+    "say": "phi: \"fye\"",
+    "what": "Φ (phi) gives each state of the world a progress number, for example 0 at the start, 0.5 once the weight is known, 1 when shipped."
+   }
+  },
+  "order": [
+   "st",
+   "gam",
+   "Phi"
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "trajectory_reward",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "agent_constitution": {
+  "plain": "Constitutional AI with rules for actions instead of for text. A judge model reads each action, or the whole run, against the written rules. A broken rule can cost points, zero the run, or count toward a hard limit.",
+  "example": "Rule 1 says never ship before reading the weight. A run that ships blind breaks it once: with a penalty of 0.5, a score of 1.0 becomes 0.5, even though the right carrier was picked by luck.",
+  "role": "One of the inputs of the Trajectory Reward, or the cost of a Constraint. Bai et al. 2022 (arXiv 2212.08073) introduced Constitutional AI.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [],
+   "before": [
+    {
+     "id": "trajectory_reward",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "trajectory_reward": {
+  "tex": [
+   "[[Gk]] = [[sum]]_{t=1}^{[[T]]} [[gam]]^{\\,t-1}\\,[[rt]]",
+   "[[Rrun]] = [[sum]]_{k} [[wk]]\\,[[Gk]]"
+  ],
+  "plain": "For each objective, {{Gk:the per-turn scores are aggregated over the run}}, here as a discounted sum with {{gam:γ}}. Then {{Rrun:the run's score}} is the {{sum:sum}} of the objectives, each times {{wk:its weight}}. GRPO then compares that one score with the other tries of the same task.",
+  "example": "Outcome 1.0 (weight 1), step scores 0.5 and 0.5 discounted with γ = 0.95 to 0.975 (weight 0.3, so 0.29), shaping 1.0 minus 2 calls × 0.02 = 0.96 (weight 1), no broken rule: R = 1.0 + 0.29 + 0.96 = 2.25.",
+  "role": "Plugs into the trainer's reward input. Optional hard limits come from the Constraint part.",
+  "parts": {
+   "Gk": {
+    "tex": "G_k",
+    "color": "#94a3b8",
+    "name": "Objective k aggregated over the run",
+    "what": "The per-turn scores of one objective turned into one number, for example their discounted sum."
+   },
+   "sum": {
+    "tex": "\\sum",
+    "color": "#94a3b8",
+    "name": "Sum: add them all up",
+    "say": "capital sigma: \"SIG-muh\", read as \"the sum of\"",
+    "what": "Capital Σ (sigma) means \"add up the thing after me, once for each value of the counter written underneath\"."
+   },
+   "T": {
+    "tex": "T",
+    "color": "#fde68a",
+    "name": "The number of turns",
+    "what": "How many actions the agent took before it stopped."
+   },
+   "gam": {
+    "tex": "\\gamma",
+    "color": "#38bdf8",
+    "name": "Gamma: the discount",
+    "say": "gamma: \"GAM-uh\"",
+    "what": "γ (gamma) is a number between 0 and 1. A step t turns later counts γ^t as much. With γ = 0.95, the 10th turn counts about 0.6 as much as the first."
+   },
+   "rt": {
+    "tex": "r_t",
+    "color": "#facc15",
+    "name": "The reward at turn t",
+    "what": "The points given for the t-th step: step score, shaping term or rule penalty."
+   },
+   "Rrun": {
+    "tex": "R",
+    "color": "#facc15",
+    "name": "The run's score",
+    "what": "One number for the whole try. This is what GRPO compares within a group."
+   },
+   "wk": {
+    "tex": "w_k",
+    "color": "#38bdf8",
+    "name": "The weight of objective k",
+    "what": "How much objective k (success, steps, shaping, rules) counts in the run's score."
+   }
+  },
+  "order": [
+   "Gk",
+   "sum",
+   "T",
+   "gam",
+   "rt",
+   "Rrun",
+   "wk"
+  ],
+  "box": [
+   {
+    "ref": "steps",
+    "type_id": "t_steps",
+    "role": "noweights",
+    "why": "One row per turn: the step scorer's points, the shaping terms and any broken rule found at that turn.",
+    "allowed": [
+     "t_steps"
+    ],
+    "active_when": null,
+    "relation": null
+   },
+   {
+    "ref": "agg",
+    "type_id": "t_agg",
+    "role": "noweights",
+    "why": "Turns the rows into one number per objective: outcome only, a sum, a discounted sum, the mean, the worst step or the last step.",
+    "allowed": [
+     "t_agg"
+    ],
+    "active_when": null,
+    "relation": "rows per turn"
+   },
+   {
+    "ref": "weights",
+    "type_id": "t_weights",
+    "role": "noweights",
+    "why": "Adds the objectives with their weights, applies any hard limit, and gives the run its one score.",
+    "allowed": [
+     "t_weights"
+    ],
+    "active_when": null,
+    "relation": "one number per objective"
+   },
+   {
+    "ref": "group",
+    "type_id": "t_group",
+    "role": "noweights",
+    "why": "Subtracts the group's average score, so a try counts as good only if it beat the other tries of the same task.",
+    "allowed": [
+     "t_group"
+    ],
+    "active_when": null,
+    "relation": "one score per run"
+   }
+  ],
+  "where": {
+   "group": "RL · Reward Signals",
+   "after": [
+    {
+     "id": "gym_environment",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "step_reward",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "reward_shaping",
+     "port": "in_rewards",
+     "n": 1
+    },
+    {
+     "id": "agent_constitution",
+     "port": "in_rewards",
+     "n": 1
+    }
+   ],
+   "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_reward",
+     "n": 1
+    }
+   ],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "agent_eval": {
+  "plain": "Runs the trained agent on tasks it never trained on, several tries each, and reports how often it succeeds, how many steps and tool calls it needs, and how often it breaks a rule.",
+  "example": "10 held-out tasks × 4 tries = 40 runs. 34 succeed: success rate 85%, with 2.1 tool calls per run on average.",
+  "role": "The number you report. Use a judge the agent never trained against.",
+  "parts": {},
+  "order": [],
+  "where": {
+   "group": "RL · Evaluation & Ablation",
+   "after": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 1
+    },
+    {
+     "id": "task_set",
+     "port": "in_tasks",
+     "n": 1
+    }
+   ],
+   "before": [],
+   "scenarios": [
+    "agentic_shipping"
+   ]
+  }
+ },
+ "g_world": {
+  "plain": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "gym_environment"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "g_tools": {
+  "plain": "Serves the gym's tools over MCP. The agent asks which tools exist, then calls them by name with arguments.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "gym_environment"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "g_tasks": {
+  "plain": "One folder per task: the instruction text and the grader script for it.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "gym_environment"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "g_grader": {
+  "plain": "A script that reads the saved world state and the trajectory after the try, and writes the score. Nobody grades during the try.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "gym_environment"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "h_model": {
+  "plain": "Sends the conversation so far to the policy on the vLLM server and gets back the next tool call or the final answer.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "agent_harness"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "h_router": {
+  "plain": "Runs the tool call the model asked for, through the gym's MCP server, and adds the result to the conversation.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "agent_harness"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "h_record": {
+  "plain": "Every message, tool call and tool result of the try, in order. This record is what the grader reads and what the trainer learns from.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "agent_harness"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "h_mask": {
+  "plain": "Marks which tokens the model wrote (mask 1, trained) and which came from tools (mask 0, not trained).",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "agent_harness"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "s_queue": {
+  "plain": "One message per try. The scaler starts sandboxes while messages wait, and removes them when the queue is empty.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "sandbox_pool"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "s_pod": {
+  "plain": "A fresh container with the gym and the agent harness for one try, deleted afterwards.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "sandbox_pool"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "s_isolation": {
+  "plain": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "sandbox_pool"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "r_trial": {
+  "plain": "One try plus its grading: start the sandbox, run the agent, run the grader, save the folder.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "harbor_runner"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "r_group": {
+  "plain": "The tries of the same task, side by side. GRPO compares each try with the others in its group.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "harbor_runner"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "r_store": {
+  "plain": "Where finished trials go (S3): the trajectory, the before and after state, and the score.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "harbor_runner"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "t_steps": {
+  "plain": "One row per turn: the step scorer's points, the shaping terms and any broken rule found at that turn.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "trajectory_reward"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "t_agg": {
+  "plain": "Turns the rows into one number per objective: outcome only, a sum, a discounted sum, the mean, the worst step or the last step.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "trajectory_reward"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "t_weights": {
+  "plain": "Adds the objectives with their weights, applies any hard limit, and gives the run its one score.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "trajectory_reward"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
+  }
+ },
+ "t_group": {
+  "plain": "Subtracts the group's average score, so a try counts as good only if it beat the other tries of the same task.",
+  "role": "Inside a box: open the box on the canvas to see it.",
+  "parts": {},
+  "order": [],
+  "inside_of": [
+   "trajectory_reward"
+  ],
+  "where": {
+   "group": "RL · Agentic RL",
+   "after": [],
+   "before": [],
+   "scenarios": []
   }
  }
 }

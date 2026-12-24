@@ -140,6 +140,34 @@
         }
         links.push({ from: wid, to: "sandbox", label: "run tests", kind: "data" });
       }
+      // Agentic RL: a runner on the trainer's add-ons runs each try of the agent in its own sandbox.
+      const runner = addons.find(n => n.type_id === "harbor_runner");
+      if (runner) {
+        const box = up(runner.id, "in_sandbox")[0], harness = up(runner.id, "in_agent")[0], gym = harness && up(harness.id, "in_env")[0];
+        const tries = P(runner, "tries_per_task"), turns = harness ? P(harness, "max_turns") : 8, par = box ? P(box, "max_parallel") : 64;
+        nodes.push({ id: "sandboxes", kind: "job", label: "Agent sandboxes: one pod per try", heading: "Inside each pod, for one try:", group: "cpu", stage,
+          sub: `KEDA ScaledJob · up to ${par} at once · gVisor · CPU`,
+          inside: [{ t: `agent harness: model ↔ tools, up to ${turns} turns`, note: "only the model's own tokens are trained on" },
+            { t: `gym ${gym ? P(gym, "name") : ""} as an MCP server`, note: gym ? P(gym, "tools") : "" },
+            { t: "grader runs after the try", note: "trajectory + score saved to S3" }],
+          placement: ["runtimeClassName: gvisor", "NetworkPolicy: may reach only the vLLM server", "no service account token", "deleted after the try"] });
+        const aid = `agentvllm${stage}`;
+        nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
+          placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu"] });
+        pools[g.family].gpus = Math.min(g.max, pools[g.family].gpus + 1);
+        links.push({ from: wid, to: "sqs", label: `tasks to try (${tries} tries per task)`, kind: "data" });
+        links.push({ from: "sqs", to: "sandboxes", label: "one message per try", kind: "data" });
+        links.push({ from: "keda", to: "sandboxes", label: "starts pods while messages wait", kind: "control" });
+        links.push({ from: "sandboxes", to: aid, label: "model calls (OpenAI chat API)", kind: "data" });
+        links.push({ from: "sandboxes", to: "s3", label: "trajectory + score per try", kind: "data" });
+        links.push({ from: "s3", to: wid, label: "scored trajectories for the GRPO group", kind: "data" });
+        links.push({ from: wid, to: aid, label: "new weights after each update", kind: "sync" });
+        if (v.present.has("agent_constitution")) {
+          if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
+          links.push({ from: "sandboxes", to: "judge", label: "rule checks on each action (CAI)", kind: "data" });
+        }
+        warnings.push("Agentic RL: this view shows how the agent's tries run on EKS. The deployment kit does not create the queue, KEDA or the agent sandboxes yet (next phase).");
+      }
       if (rw.includes("llm_judge_reward") || (s.rewards || []).some(r => r.type_id === "custom_scorer" && (r.params || {}).calls_bedrock)) {
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
         links.push({ from: wid, to: "judge", label: "score answers", kind: "data" });
@@ -198,7 +226,7 @@
     files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
-    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox") });
+    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox" || n.id === "sandboxes"), agentic: nodes.some(n => n.id === "sandboxes") });
     files["k8s/Dockerfile"] = dockerfile();
     Object.assign(files, deployKit(recipe, Object.values(pools), !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !!(serve && lastCkpt), settings));
     files["k8s/README.md"] = readme(Object.keys(files).filter(f => f.startsWith("k8s/")).sort(), warnings);
@@ -266,11 +294,15 @@
       { id: "podid", label: "Pod Identity agent", sub: "built into Auto Mode; gives pods the IAM role", mono: "ID" }];
     if (o.ray) addons.push({ id: "kuberay", label: "KubeRay operator", sub: "runs RayJobs", mono: "Ray" });
     if (o.sandbox) addons.push({ id: "gvisor", label: "gVisor (runsc)", sub: "sandboxed container runtime", mono: "gV" });
+    if (o.agentic) {
+      addons.push({ id: "keda", label: "KEDA", sub: "scales the agent sandboxes on queue length", mono: "KEDA" });
+      aws.push({ id: "sqs", label: "Amazon SQS queue", sub: "rl-canvas-trials: one message per try", mono: "SQS" });
+    }
     const config = [{ id: "sa", icon: "k8s/sa.svg", label: "rl-trainer", sub: "ServiceAccount" },
       { id: "secret", icon: "k8s/secret.svg", label: "rl-canvas-tokens", sub: "Secret: HF_TOKEN" },
       { id: "cm", icon: "k8s/cm.svg", label: "rl-canvas-script", sub: "ConfigMap: train_trl.py" },
       { id: "pvc", icon: "k8s/cm.svg", label: "rl-canvas-settings", sub: "ConfigMap: bucket, region, code version, your settings" },
-      { id: "netpol", icon: "k8s/netpol.svg", label: "network rules", sub: o.sandbox ? "same-namespace only; sandbox no egress" : "same-namespace only" },
+      { id: "netpol", icon: "k8s/netpol.svg", label: "network rules", sub: o.agentic ? "same-namespace only; agent sandboxes reach only the vLLM server" : o.sandbox ? "same-namespace only; sandbox no egress" : "same-namespace only" },
       { id: "quota", icon: "k8s/quota.svg", label: "rl-canvas-quota", sub: "ResourceQuota: GPU ceiling" }];
     const poolList = pools.map(p => ({ id: "pool-" + p.family, family: p.family, label: `NodePool gpu-${p.family}`, gpu: true,
       sub: `${p.type} · up to ${p.gpus} GPU per node${p.nodes > 1 ? ` · ${p.nodes} nodes` : ""}`, taint: "taint nvidia.com/gpu: NoSchedule" }));

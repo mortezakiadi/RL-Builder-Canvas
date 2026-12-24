@@ -293,6 +293,20 @@
     const out = [];
     const cat = v.cat;
     const P = (n, k) => param(n, k, cat);
+    // ---- agentic RL: an agent that acts in several steps with tools
+    const runners = v.nodes.filter(n => n.type_id === "harbor_runner");
+    if (runners.length || v.present.has("gym_environment")) {
+      runners.forEach(r => { if (!v.edges.some(e => e.source.node === r.id && (v.comp(v.byId[e.target.node]) || {}).method))
+        out.push({ rule_id: "runner_not_used", severity: "warning", node_id: r.id, message: `${name(v, r)} is not connected to a trainer, so its scored tries train nothing. Connect it to the trainer's add-ons port.` }); });
+      if (!runners.length) out.push({ rule_id: "gym_without_runner", severity: "warning", node_id: "", add: "harbor_runner",
+        message: "The gym needs a runner and a sandbox pool to hold each try. Add Runner (Harbor) and Sandbox Pool." });
+      if (v.present.has("fw_trl") && !v.present.has("fw_verl")) out.push({ rule_id: "agentic_needs_verl", severity: "warning", node_id: "", add: "fw_verl",
+        message: "Multi-turn tries with tool calls need veRL's Agent Loop. TRL's GRPO trains on single answers." });
+      v.nodes.filter(n => n.type_id === "reward_shaping" && P(n, "potential_based") === false).forEach(n => out.push({ rule_id: "shaping_not_potential", severity: "warning", node_id: n.id,
+        message: `${name(v, n)} is not potential-based, so its extra points can change which behaviour is best: the agent may learn to collect them instead of finishing the task.` }));
+      out.push({ rule_id: "agentic_deploy_phase2", severity: "warning", node_id: "",
+        message: "The deployment kit does not run multi-turn agent tries yet (that is the next phase). Deploy would write the single-answer pipeline, so use this design to plan and review for now." });
+    }
     const tr = trainers(v);
     tr.forEach(t => {
       const ct = v.comp(t), m = ct.method, nm = name(v, t);
@@ -423,7 +437,7 @@
         out.push({ rule_id: "same_judge", severity: "warning", node_id: n.id, message: `${name(v, n)} uses the same judge that produced the training reward. The policy has learned to please that judge, so the win rate is inflated. Use a different judge.` });
     });
     // no evaluation at all for a training design
-    if (tr.length && !v.nodes.some(n => ["benchmark_eval", "win_rate_eval", "human_eval", "safety_eval", "final_checker", "custom_eval"].includes(n.type_id)))
+    if (tr.length && !v.nodes.some(n => ["benchmark_eval", "win_rate_eval", "human_eval", "safety_eval", "final_checker", "custom_eval", "agent_eval"].includes(n.type_id)))
       out.push({ rule_id: "no_eval", severity: "warning", node_id: "", add: "benchmark_eval", message: "Nothing measures the trained model on held-out prompts, so there is no evidence it improved." });
     // online RL without monitoring
     if (tr.some(t => ONLINE.has(v.comp(t).method)) && !v.present.has("reward_hacking_monitor") && !v.present.has("experiment_tracker"))

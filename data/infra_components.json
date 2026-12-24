@@ -253,6 +253,52 @@
   "infra": true
  },
  {
+  "id": "infra_keda",
+  "display_name": "KEDA",
+  "category": "Infrastructure",
+  "description": "Starts agent sandbox pods while tries wait in the queue, and removes them when it is empty.",
+  "icon": "icons/infra_keda.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
+  "id": "infra_sqs",
+  "display_name": "Amazon SQS queue",
+  "category": "Infrastructure",
+  "description": "Holds one message per agent try until a sandbox takes it.",
+  "icon": "icons/infra_sqs.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
+ },
+ {
   "id": "infra_sa",
   "display_name": "ServiceAccount",
   "category": "Infrastructure",

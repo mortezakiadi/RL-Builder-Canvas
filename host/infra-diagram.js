@@ -343,7 +343,7 @@
   // namespace, node pool) a canvas box, every connection a canvas line. Ids are stable, so
   // the layout you arrange (positions, bends, colours, labels) is kept per design and put back.
   const TYPE_OF = { s3: "infra_s3", iam: "infra_iam", ecr: "infra_ecr", judge: "infra_bedrock", hub: "infra_hf", tracker: "infra_tracker",
-    karpenter: "infra_automode", nvidia: "infra_nvidia", podid: "infra_podid", kuberay: "infra_kuberay", gvisor: "infra_gvisor",
+    karpenter: "infra_automode", nvidia: "infra_nvidia", podid: "infra_podid", kuberay: "infra_kuberay", gvisor: "infra_gvisor", keda: "infra_keda", sqs: "infra_sqs",
     sa: "infra_sa", secret: "infra_secret", cm: "infra_script", pvc: "infra_settings", netpol: "infra_netpol", quota: "infra_quota" };
   const KIND_TYPE = { job: "infra_job", indexedjob: "infra_job", rayjob: "infra_rayjob", deployment: "infra_deployment", storage: "infra_s3", external: "infra_hf" };
   const PATTERN = { data: "solid", sync: "dashed", metric: "dotted", security: "dashed", config: "dotted", control: "dashed" };

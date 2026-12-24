@@ -35,7 +35,9 @@
   "framework",
   "env",
   "addon",
-  "constraint"
+  "constraint",
+  "agent",
+  "sandbox"
  ],
  "allow": {
   "text": [
@@ -186,6 +188,12 @@
   "env": [
    "env",
    "addon"
+  ],
+  "agent": [
+   "agent"
+  ],
+  "sandbox": [
+   "sandbox"
   ]
  },
  "flow": {
@@ -267,6 +275,8 @@
   "framework->framework": "data",
   "framework->addon": "control",
   "env->env": "data",
-  "env->addon": "control"
+  "env->addon": "control",
+  "agent->agent": "data",
+  "sandbox->sandbox": "data"
  }
 }

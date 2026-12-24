@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
 import rl_lessons as rlz  # noqa: E402
+import rl_agentic  # noqa: E402,F401  (adds the Agentic RL palette to the three modules above)
 # The RL Builder carries only the RL palettes. The general AI building blocks live in the
 # AI Builder Canvas (github.com/mortezakiadi/AI-Builder-Canvas); this build includes them only
 # when their source files are present.
@@ -325,6 +326,8 @@ INFRA = [  # id, name, icon (vendor/icons/... or None for a letter badge), lette
     ("infra_podid", "Pod Identity agent", None, "ID", "#7c3aed", "Built into Auto Mode; gives pods the IAM role."),
     ("infra_kuberay", "KubeRay operator", None, "Ray", "#028CF0", "Runs RayJobs for veRL and OpenRLHF."),
     ("infra_gvisor", "gVisor (runsc)", None, "gV", "#4285f4", "Sandboxed container runtime for model-written code."),
+    ("infra_keda", "KEDA", None, "KEDA", "#326ce5", "Starts agent sandbox pods while tries wait in the queue, and removes them when it is empty."),
+    ("infra_sqs", "Amazon SQS queue", None, "SQS", "#E7157B", "Holds one message per agent try until a sandbox takes it."),
     ("infra_sa", "ServiceAccount", "k8s/sa.svg", "", "#326ce5", "The identity the pods run as; linked to the IAM role."),
     ("infra_secret", "Secret", "k8s/secret.svg", "", "#326ce5", "Tokens the pods read, such as HF_TOKEN."),
     ("infra_script", "ConfigMap (script)", "k8s/cm.svg", "", "#326ce5", "The exported training script, mounted at /app."),
@@ -447,7 +450,7 @@ def main():
         for port in box["port_slots"]:
             if port not in {p["name"] for p in by_id[tid]["ports"]}:
                 fail(f"box {tid}: no port {port}")
-        containers[tid] = {"display_name": by_id[tid]["display_name"], "rl": True, "title": "One GPU job holds:",
+        containers[tid] = {"display_name": by_id[tid]["display_name"], "rl": True, "title": box.get("title", "One GPU job holds:"),
                            "children": [{**ch, "dx": 0, "dy": i * 40} for i, ch in enumerate(box["children"])],
                            "edges": [], "relations": box["relations"], "port_slots": box["port_slots"],
                            "slots": [{"name": ch["ref"], "allowed_types": ch["allowed"]} for ch in box["children"] if len(ch["allowed"]) > 1]}

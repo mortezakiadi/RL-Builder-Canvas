@@ -2899,6 +2899,214 @@
    }
   ]
  },
+ "pattern_agentic_shipping": {
+  "display_name": "Agentic RL: train a shipping agent in a gym with Harbor",
+  "scenario": "agentic_shipping",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+     "size_b": 1.5
+    }
+   },
+   {
+    "ref": "tasks",
+    "type_id": "task_set",
+    "dx": 0,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "gym",
+    "type_id": "gym_environment",
+    "dx": 0,
+    "dy": 184,
+    "params": {}
+   },
+   {
+    "ref": "agent",
+    "type_id": "agent_harness",
+    "dx": 230,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "sandbox",
+    "type_id": "sandbox_pool",
+    "dx": 0,
+    "dy": 276,
+    "params": {}
+   },
+   {
+    "ref": "runner",
+    "type_id": "harbor_runner",
+    "dx": 460,
+    "dy": 0,
+    "params": {}
+   },
+   {
+    "ref": "steps",
+    "type_id": "step_reward",
+    "dx": 0,
+    "dy": 368,
+    "params": {}
+   },
+   {
+    "ref": "shaping",
+    "type_id": "reward_shaping",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "rules",
+    "type_id": "agent_constitution",
+    "dx": 0,
+    "dy": 552,
+    "params": {}
+   },
+   {
+    "ref": "traj",
+    "type_id": "trajectory_reward",
+    "dx": 230,
+    "dy": 92,
+    "params": {}
+   },
+   {
+    "ref": "grpo",
+    "type_id": "grpo_trainer",
+    "dx": 690,
+    "dy": 0,
+    "params": {
+     "num_generations": 8,
+     "beta": 0.0,
+     "learning_rate": 1e-06,
+     "temperature": 1.0,
+     "max_completion_length": 1024
+    }
+   },
+   {
+    "ref": "verl",
+    "type_id": "fw_verl",
+    "dx": 0,
+    "dy": 644,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 736,
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 2
+    }
+   },
+   {
+    "ref": "eval",
+    "type_id": "agent_eval",
+    "dx": 920,
+    "dy": 0,
+    "params": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "gym",
+    "from_port": "out_env",
+    "to": "agent",
+    "to_port": "in_env"
+   },
+   {
+    "from": "agent",
+    "from_port": "out_agent",
+    "to": "runner",
+    "to_port": "in_agent"
+   },
+   {
+    "from": "sandbox",
+    "from_port": "out_sandbox",
+    "to": "runner",
+    "to_port": "in_sandbox"
+   },
+   {
+    "from": "gym",
+    "from_port": "out_outcome",
+    "to": "traj",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "steps",
+    "from_port": "out_steps",
+    "to": "traj",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "shaping",
+    "from_port": "out_shaping",
+    "to": "traj",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "rules",
+    "from_port": "out_rules",
+    "to": "traj",
+    "to_port": "in_rewards"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "grpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "tasks",
+    "from_port": "out_tasks",
+    "to": "grpo",
+    "to_port": "in_prompts"
+   },
+   {
+    "from": "traj",
+    "from_port": "out_reward",
+    "to": "grpo",
+    "to_port": "in_reward"
+   },
+   {
+    "from": "grpo",
+    "from_port": "out_model",
+    "to": "eval",
+    "to_port": "in_model"
+   },
+   {
+    "from": "tasks",
+    "from_port": "out_tasks",
+    "to": "eval",
+    "to_port": "in_tasks"
+   },
+   {
+    "from": "runner",
+    "from_port": "out_rollouts",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "verl",
+    "from_port": "out_fw",
+    "to": "grpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "grpo",
+    "to_port": "in_addons"
+   }
+  ]
+ },
  "pattern_concept_cot_emergence": {
   "display_name": "How chain-of-thought emerged in DeepSeek-R1-Zero",
   "concept": "concept_cot_emergence",

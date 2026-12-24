@@ -3561,5 +3561,259 @@
     "explanation": "Plugged into the trainer's add-ons port."
    }
   ]
+ },
+ {
+  "id": "agentic_shipping",
+  "title": "Agentic RL: train a shipping agent in a gym with Harbor",
+  "keywords": [
+   "agentic",
+   "agentic rl",
+   "agent",
+   "gym",
+   "harbor",
+   "mcp",
+   "tools",
+   "multi-turn",
+   "multi turn",
+   "sandbox",
+   "trajectory",
+   "reward shaping",
+   "constitution",
+   "cai for agents"
+  ],
+  "summary": "Your model must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse lab: look up the order, then ship with the cheapest carrier that can carry it.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+     "size_b": 1.5
+    },
+    "instruction": "Add the starting model.",
+    "explanation": "The model inside the agent. RL changes only its weights."
+   },
+   {
+    "ref": "tasks",
+    "action": "add",
+    "type_id": "task_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the tasks.",
+    "explanation": "40 shipping tasks to train on and 10 held out for the evaluation."
+   },
+   {
+    "ref": "gym",
+    "action": "add",
+    "type_id": "gym_environment",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the gym.",
+    "explanation": "The warehouse: orders, the tools get_order and ship, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."
+   },
+   {
+    "ref": "agent",
+    "action": "add",
+    "type_id": "agent_harness",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_env",
+      "from_port": "out_env"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the agent harness and connect the gym.",
+    "explanation": "The loop that lets the model call the gym's tools for up to 8 turns. Only the model's own tokens are trained on."
+   },
+   {
+    "ref": "sandbox",
+    "action": "add",
+    "type_id": "sandbox_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the sandbox pool.",
+    "explanation": "One fresh, isolated container per try, started from a queue."
+   },
+   {
+    "ref": "runner",
+    "action": "add",
+    "type_id": "harbor_runner",
+    "connect_from": [
+     {
+      "ref": "agent",
+      "to_port": "in_agent",
+      "from_port": "out_agent"
+     },
+     {
+      "ref": "sandbox",
+      "to_port": "in_sandbox",
+      "from_port": "out_sandbox"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the runner (Harbor).",
+    "explanation": "Runs 8 tries of each task, grades them and saves each trajectory with its score."
+   },
+   {
+    "ref": "steps",
+    "action": "add",
+    "type_id": "step_reward",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a step scorer.",
+    "explanation": "Credit for looking up the weight before shipping, even in a run that ends badly."
+   },
+   {
+    "ref": "shaping",
+    "action": "add",
+    "type_id": "reward_shaping",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add reward shaping.",
+    "explanation": "A small cost per tool call and a progress bonus written as a potential difference."
+   },
+   {
+    "ref": "rules",
+    "action": "add",
+    "type_id": "agent_constitution",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a constitution for the agent.",
+    "explanation": "Written rules a Haiku judge checks on every action and on the whole run."
+   },
+   {
+    "ref": "traj",
+    "action": "add",
+    "type_id": "trajectory_reward",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_rewards",
+      "from_port": "out_outcome"
+     },
+     {
+      "ref": "steps",
+      "to_port": "in_rewards",
+      "from_port": "out_steps"
+     },
+     {
+      "ref": "shaping",
+      "to_port": "in_rewards",
+      "from_port": "out_shaping"
+     },
+     {
+      "ref": "rules",
+      "to_port": "in_rewards",
+      "from_port": "out_rules"
+     }
+    ],
+    "params": {},
+    "instruction": "Combine everything into one score per run.",
+    "explanation": "Discounted sum over the turns, then a weighted sum of the objectives."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_prompts",
+      "from_port": "out_tasks"
+     },
+     {
+      "ref": "traj",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8,
+     "beta": 0.0,
+     "learning_rate": 1e-06,
+     "temperature": 1.0,
+     "max_completion_length": 1024
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers."
+   },
+   {
+    "ref": "verl",
+    "action": "add",
+    "type_id": "fw_verl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with veRL.",
+    "explanation": "veRL's Agent Loop runs multi-turn rollouts with tool calls and the loss mask."
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 2
+    },
+    "instruction": "Add two L40S GPUs.",
+    "explanation": "One for the trainer, one for the vLLM server the agents call."
+   },
+   {
+    "ref": "eval",
+    "action": "add",
+    "type_id": "agent_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
+    "params": {},
+    "instruction": "Evaluate on the held-out tasks.",
+    "explanation": "Success rate, steps and rule breaks on tasks the agent never trained on."
+   },
+   {
+    "action": "connect",
+    "from": "runner",
+    "to": "grpo",
+    "from_port": "out_rollouts",
+    "to_port": "in_addons",
+    "instruction": "Connect Runner (Harbor) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "verl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect veRL to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
  }
 ]

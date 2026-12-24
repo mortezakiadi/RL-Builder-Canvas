@@ -700,5 +700,359 @@
    "in_ref": "ref"
   },
   "slots": []
+ },
+ "gym_environment": {
+  "display_name": "Gym (environment)",
+  "rl": true,
+  "title": "The gym folder holds:",
+  "children": [
+   {
+    "ref": "world",
+    "type_id": "g_world",
+    "role": "noweights",
+    "allowed": [
+     "g_world"
+    ],
+    "why": "The world's state as files, such as orders.json. The gym saves it before and after each try, so the grader can compare.",
+    "show": [],
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "tools",
+    "type_id": "g_tools",
+    "role": "noweights",
+    "allowed": [
+     "g_tools"
+    ],
+    "why": "Serves the gym's tools over MCP. The agent asks which tools exist, then calls them by name with arguments.",
+    "show": [],
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "tasks",
+    "type_id": "g_tasks",
+    "role": "noweights",
+    "allowed": [
+     "g_tasks"
+    ],
+    "why": "One folder per task: the instruction text and the grader script for it.",
+    "show": [],
+    "dx": 0,
+    "dy": 80
+   },
+   {
+    "ref": "grader",
+    "type_id": "g_grader",
+    "role": "noweights",
+    "allowed": [
+     "g_grader"
+    ],
+    "why": "A script that reads the saved world state and the trajectory after the try, and writes the score. Nobody grades during the try.",
+    "show": [],
+    "dx": 0,
+    "dy": 120
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "tools",
+    "to": "world",
+    "kind": "flow",
+    "label": "tools read and change the data"
+   },
+   {
+    "from": "world",
+    "to": "grader",
+    "kind": "flow",
+    "label": "state after the try"
+   }
+  ],
+  "port_slots": {},
+  "slots": []
+ },
+ "agent_harness": {
+  "display_name": "Agent Harness (the loop)",
+  "rl": true,
+  "title": "Each turn of one try:",
+  "children": [
+   {
+    "ref": "model",
+    "type_id": "h_model",
+    "role": "synced",
+    "allowed": [
+     "h_model"
+    ],
+    "why": "Sends the conversation so far to the policy on the vLLM server and gets back the next tool call or the final answer.",
+    "show": [],
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "router",
+    "type_id": "h_router",
+    "role": "noweights",
+    "allowed": [
+     "h_router"
+    ],
+    "why": "Runs the tool call the model asked for, through the gym's MCP server, and adds the result to the conversation.",
+    "show": [],
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "record",
+    "type_id": "h_record",
+    "role": "noweights",
+    "allowed": [
+     "h_record"
+    ],
+    "why": "Every message, tool call and tool result of the try, in order. This record is what the grader reads and what the trainer learns from.",
+    "show": [],
+    "dx": 0,
+    "dy": 80
+   },
+   {
+    "ref": "mask",
+    "type_id": "h_mask",
+    "role": "noweights",
+    "allowed": [
+     "h_mask"
+    ],
+    "why": "Marks which tokens the model wrote (mask 1, trained) and which came from tools (mask 0, not trained).",
+    "show": [],
+    "dx": 0,
+    "dy": 120
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "model",
+    "to": "router",
+    "kind": "flow",
+    "label": "next tool call"
+   },
+   {
+    "from": "router",
+    "to": "model",
+    "kind": "flow",
+    "label": "tool result"
+   },
+   {
+    "from": "router",
+    "to": "record",
+    "kind": "flow",
+    "label": "every turn written down"
+   },
+   {
+    "from": "record",
+    "to": "mask",
+    "kind": "flow",
+    "label": "model tokens 1, tool tokens 0"
+   }
+  ],
+  "port_slots": {},
+  "slots": []
+ },
+ "sandbox_pool": {
+  "display_name": "Sandbox Pool",
+  "rl": true,
+  "title": "For every try:",
+  "children": [
+   {
+    "ref": "queue",
+    "type_id": "s_queue",
+    "role": "noweights",
+    "allowed": [
+     "s_queue"
+    ],
+    "why": "One message per try. The scaler starts sandboxes while messages wait, and removes them when the queue is empty.",
+    "show": [],
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "pod",
+    "type_id": "s_pod",
+    "role": "noweights",
+    "allowed": [
+     "s_pod"
+    ],
+    "why": "A fresh container with the gym and the agent harness for one try, deleted afterwards.",
+    "show": [],
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "isolation",
+    "type_id": "s_isolation",
+    "role": "noweights",
+    "allowed": [
+     "s_isolation"
+    ],
+    "why": "gVisor gives each sandbox its own kernel layer, and network rules let it reach only the model server.",
+    "show": [],
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "queue",
+    "to": "pod",
+    "kind": "flow",
+    "label": "one pod per waiting try"
+   },
+   {
+    "from": "isolation",
+    "to": "pod",
+    "kind": "flow",
+    "label": "own kernel layer, no internet"
+   }
+  ],
+  "port_slots": {},
+  "slots": []
+ },
+ "harbor_runner": {
+  "display_name": "Runner (Harbor)",
+  "rl": true,
+  "title": "The runner keeps:",
+  "children": [
+   {
+    "ref": "trial",
+    "type_id": "r_trial",
+    "role": "noweights",
+    "allowed": [
+     "r_trial"
+    ],
+    "why": "One try plus its grading: start the sandbox, run the agent, run the grader, save the folder.",
+    "show": [],
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "group",
+    "type_id": "r_group",
+    "role": "noweights",
+    "allowed": [
+     "r_group"
+    ],
+    "why": "The tries of the same task, side by side. GRPO compares each try with the others in its group.",
+    "show": [],
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "store",
+    "type_id": "r_store",
+    "role": "noweights",
+    "allowed": [
+     "r_store"
+    ],
+    "why": "Where finished trials go (S3): the trajectory, the before and after state, and the score.",
+    "show": [],
+    "dx": 0,
+    "dy": 80
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "trial",
+    "to": "group",
+    "kind": "flow",
+    "label": "8 tries of the same task"
+   },
+   {
+    "from": "trial",
+    "to": "store",
+    "kind": "flow",
+    "label": "trajectory + score saved"
+   }
+  ],
+  "port_slots": {},
+  "slots": []
+ },
+ "trajectory_reward": {
+  "display_name": "Trajectory Reward (one score per run)",
+  "rl": true,
+  "title": "From turns to one score:",
+  "children": [
+   {
+    "ref": "steps",
+    "type_id": "t_steps",
+    "role": "noweights",
+    "allowed": [
+     "t_steps"
+    ],
+    "why": "One row per turn: the step scorer's points, the shaping terms and any broken rule found at that turn.",
+    "show": [],
+    "dx": 0,
+    "dy": 0
+   },
+   {
+    "ref": "agg",
+    "type_id": "t_agg",
+    "role": "noweights",
+    "allowed": [
+     "t_agg"
+    ],
+    "why": "Turns the rows into one number per objective: outcome only, a sum, a discounted sum, the mean, the worst step or the last step.",
+    "show": [],
+    "dx": 0,
+    "dy": 40
+   },
+   {
+    "ref": "weights",
+    "type_id": "t_weights",
+    "role": "noweights",
+    "allowed": [
+     "t_weights"
+    ],
+    "why": "Adds the objectives with their weights, applies any hard limit, and gives the run its one score.",
+    "show": [],
+    "dx": 0,
+    "dy": 80
+   },
+   {
+    "ref": "group",
+    "type_id": "t_group",
+    "role": "noweights",
+    "allowed": [
+     "t_group"
+    ],
+    "why": "Subtracts the group's average score, so a try counts as good only if it beat the other tries of the same task.",
+    "show": [],
+    "dx": 0,
+    "dy": 120
+   }
+  ],
+  "edges": [],
+  "relations": [
+   {
+    "from": "steps",
+    "to": "agg",
+    "kind": "flow",
+    "label": "rows per turn"
+   },
+   {
+    "from": "agg",
+    "to": "weights",
+    "kind": "flow",
+    "label": "one number per objective"
+   },
+   {
+    "from": "weights",
+    "to": "group",
+    "kind": "flow",
+    "label": "one score per run"
+   }
+  ],
+  "port_slots": {},
+  "slots": []
  }
 }

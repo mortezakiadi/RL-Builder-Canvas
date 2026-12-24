@@ -37,6 +37,12 @@
   "rl": true
  },
  {
+  "name": "RL · Agentic RL",
+  "color": "#fb7185",
+  "blurb": "Training an agent that acts in several steps with tools: the gym it practises in, the sandboxes and runner that hold each try, and how a whole run becomes one reward.",
+  "rl": true
+ },
+ {
   "name": "RL · Objective & Regularization",
   "color": "#f472b6",
   "blurb": "Pieces that keep the policy close to where it started.",

@@ -1375,7 +1375,8 @@
   function linkCandidates(nodeId) {
     const n = nodeById(nodeId), ct = n && comp(n.type_id); if (!ct) return [];
     const out = [];
-    const inUse = new Set(design.edges.map(e => e.target.node + "|" + e.target.port));
+    // The add-ons port takes any number of lines, so it never counts as used.
+    const inUse = new Set(design.edges.filter(e => e.target.port !== "in_addons").map(e => e.target.node + "|" + e.target.port));
     design.nodes.forEach(o => {
       if (o.id === nodeId) return;
       const oc = comp(o.type_id); if (!oc) return;
@@ -2596,15 +2597,33 @@
     });
   }
 
-  // Accept a suggestion (Req 8.3): drop one instance near the viewport center.
-  function addSuggestedInstance(typeId) {
+  // Accept a suggestion (Req 8.3): add the part and wire it in. With a hint it fills that exact
+  // input; otherwise it takes a source for each of its own required inputs and plugs its output
+  // into the best free input on the canvas. Then it is placed next to what it connects to.
+  function addSuggestedInstance(typeId, hint) {
     if (readonly) return;
     const r = svg.getBoundingClientRect();
     const w = screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
-    if (createNode(typeId, w.x - NODE_W / 2, w.y - NODE_H / 2)) {
-      render(); emitChange();
-      toast(`Added ${catalog.components[typeId] ? catalog.components[typeId].display_name : typeId}.`, "ok");
+    const n = createNode(typeId, w.x - NODE_W / 2, w.y - NODE_H / 2);
+    if (!n) return;
+    const linked = new Set();
+    if (hint && hint.node && connectExplicit(n.id, hint.node, hint.port)) linked.add(hint.node);
+    if (!linked.size) {
+      const cands = linkCandidates(n.id).filter(c => c.free);
+      const ct = comp(typeId);
+      // A source for each required input of the new part.
+      portList(ct, "in").filter(p => p.required === true).forEach(p => {
+        const c = cands.find(x => x.dir === "in" && x.tgt.port === p.name);
+        if (c) { addEdge(c.src.node, c.src.port, n.id, c.tgt.port, true); linked.add(c.other); }
+      });
+      // Its output into the best free input elsewhere: a required one first.
+      const out = cands.filter(x => x.dir === "out").sort((a, b) => (b.required - a.required) || (b.sc - a.sc))[0];
+      if (out) { addEdge(n.id, out.src.port, out.tgt.node, out.tgt.port, true); linked.add(out.other); }
     }
+    placeNear(n);
+    render(); emitChange();
+    const nm = (catalog.components[typeId] || {}).display_name || typeId;
+    toast(linked.size ? `Added ${nm} and connected it to ${[...linked].map(id => nodeName(id)).join(" and ")}.` : `Added ${nm}. Nothing on the canvas takes it yet, so connect it yourself.`, "ok");
   }
   function renderMissing(res) {
     if (!res) return;
@@ -2626,12 +2645,19 @@
         : `<span class="sp-icon" style="background:${color}"></span>`;
       row.innerHTML = iconHtml
         + `<div class="sp-text"><div class="sp-name">${name}</div><div class="sp-reason">${it.explanation || ""}</div></div>`
-        + (ct ? `<button class="sp-add" title="Add to canvas">＋</button>` : "");
+        + (it.existing && nodeById(it.existing) ? `<button class="sp-add" title="Connect the one already on the canvas">⇄</button>` : ct ? `<button class="sp-add" title="Add to canvas and connect it">＋</button>` : "");
       const go = () => ct ? locatePaletteItem(it.ref, name) : locatePaletteSearch(name);
       row.querySelector(".sp-text").onclick = go;
       row.querySelector(".sp-icon").onclick = go;
       const addBtn = row.querySelector(".sp-add");
-      if (addBtn) addBtn.onclick = (e) => { e.stopPropagation(); addSuggestedInstance(it.ref); };
+      if (addBtn) addBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (it.existing && nodeById(it.existing)) {
+          if (connectExplicit(it.existing, it.connect.node, it.connect.port)) { render(); emitChange(); toast(`Connected ${nodeName(it.existing)} to ${nodeName(it.connect.node)}.`, "ok"); }
+          else toast("Those two parts have no matching ports.", "warn");
+        } else addSuggestedInstance(it.ref, it.connect);
+        row.remove();
+      };
       p.appendChild(row);
     });
     $("sp-close").onclick = () => { p.hidden = true; };

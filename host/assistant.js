@@ -256,9 +256,9 @@
       const method = (v.comp(node) || {}).method;
       const cands = candidatesFor(v, port.port_type, method);
       const existing = v.nodes.find(n => n.id !== node.id && cands.includes(n.type_id));
-      if (existing) { items.push({ ref: existing.type_id, is_category: false, explanation: `${name(v, node)} needs its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). ${name(v, existing)} is already on the canvas: connect it.` }); return; }
+      if (existing) { items.push({ ref: existing.type_id, is_category: false, existing: existing.id, connect: { node: node.id, port: port.name }, explanation: `${name(v, node)} needs its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). ${name(v, existing)} is already on the canvas: connect it.` }); return; }
       const c = cands[0];
-      if (c) items.push({ ref: c, is_category: false, explanation: `${name(v, node)} cannot run without its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). Add ${cat.components[c].display_name} and connect it.` });
+      if (c) items.push({ ref: c, is_category: false, connect: { node: node.id, port: port.name }, explanation: `${name(v, node)} cannot run without its ${port.label || port.name.replace(/^in_/, "")} input (${port.port_type}). Add ${cat.components[c].display_name} and connect it.` });
     });
     const cov = coverage(graph, cat);
     stageSuggestions(v, cov).filter(s => s.required).forEach(s => {

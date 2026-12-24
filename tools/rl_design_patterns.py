@@ -1,0 +1,101 @@
+"""Patterns and recipes linked to the owner's public designs (mortezakiadi.github.io/aboutme/designs).
+
+A PATTERN solves one technical problem and keeps working when the data or domain changes; each
+pattern here implements one public design. A RECIPE combines patterns, fixes the real choices
+(model, data, reward, deployment, the score that counts as done) for one use case, and points to
+its public solution. Only designs and solutions that are public are listed here.
+Imported by build_catalog.py after rl_agentic.py.
+"""
+import rl_scenarios as rs
+
+DESIGNS = "https://mortezakiadi.github.io/Kubernetes-deep-dives/"
+D01 = {"num": "01", "title": "Sandboxing and secure execution", "url": DESIGNS + "#design-sandboxing"}
+D07 = {"num": "07", "title": "Scaling RL", "url": DESIGNS + "#design-scaling-rl"}
+D08 = {"num": "08", "title": "Long-horizon reasoning", "url": DESIGNS + "#design-long-horizon"}
+step = rs.step
+
+rs.SCENARIOS.append({
+    "id": "sandboxed_agent_tries", "kind": "pattern", "designs": [D01],
+    "title": "Sandboxed agent tries: one isolated sandbox per try",
+    "family": "grpo", "policy": "online", "signal": "the gym's grader", "cost": 3, "no_extras": True,
+    "keywords": ["sandbox", "sandboxing", "isolation", "nitro", "agent", "gym", "untrusted code", "design 01"],
+    "when": "Your agent runs tools or code that nobody reviewed, and every try must start from a clean world that cannot reach the cluster, other tries or the internet. Swap in any gym: the pattern stays the same.",
+    "watch": "Sandbox start time, tries that time out, any try that reaches a host it should not, and that each try's world starts identical.",
+    "ablate": "Plain containers vs one Nitro Sandbox per try (start time and cost); warm sandboxes vs created on demand.",
+    "steps": [
+        step("base", "base_model", instruction="Add the model inside the agent.", why="RL changes only its weights."),
+        step("tasks", "task_set", instruction="Add the tasks.", why="Training tasks and held-out tasks."),
+        step("gym", "gym_environment", instruction="Add the gym.", why="The world, its tools and the grader. The grader runs after the try and is out of the agent's reach."),
+        step("agent", "agent_harness", ["gym"], instruction="Add the agent harness.", why="The loop between the model and the gym's tools."),
+        step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="One fresh sandbox per try, started from a queue and deleted afterwards. On EKS Auto Mode each try gets its own Nitro Sandbox, a small virtual machine."),
+        step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner.", why="Starts the sandbox, lets the agent work, runs the grader and saves the try."),
+        step("traj", "trajectory_reward", ["gym"], {"aggregate": "outcome only"}, "Turn each try into one score.", "Here only the grader's outcome counts."),
+        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5}, "Add the GRPO Trainer.", "The tries of the same task form each group."),
+        step("verl", "fw_verl", instruction="Run it with veRL.", why=""),
+        step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one GPU for the trainer.", "The model server the agents call gets its own GPU machine."),
+        step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on held-out tasks.", why=""),
+    ],
+    "extra_edges": [("runner", "grpo"), ("verl", "grpo"), ("gpu", "grpo")],
+})
+
+rs.SCENARIOS.append({
+    "id": "rl_at_scale", "kind": "pattern", "designs": [D07],
+    "title": "RL at scale: a separate rollout engine and weight sync",
+    "family": "grpo", "policy": "online", "signal": "automatic checker", "cost": 4,
+    "keywords": ["scale", "scaling rl", "rollout engine", "weight sync", "async", "verl", "vllm", "sglang", "long tail", "design 07"],
+    "when": "A GRPO recipe works on a small run and you need more GPUs, longer answers or a bigger model. Generation moves to its own rollout engine, the trainer sends new weights after each step, and you watch where the time goes before climbing to the next size.",
+    "watch": "Step time split into rollout, reward, training and weight sync; the slowest rollouts (long tail); policy staleness; the gap between the trainer's and the engine's log-probabilities; reward per GPU-hour.",
+    "ablate": "Rollouts on the training GPUs vs a separate engine; synchronous vs one-step-stale updates; each size about 4x the last before committing the big budget.",
+    "steps": [
+        step("base", "base_model", instruction="Add the starting model.", why=""),
+        step("prompts", "prompt_dataset", {"reference": "answer column (for a verifier)"}, "Add prompts with hidden reference answers.", ""),
+        step("ver", "answer_verifier", instruction="Add the answer verifier.", why="Reward throughput matters at scale; code checks are fast and cannot be talked into a high score."),
+        step("fmt", "format_reward", instruction="Add a small format reward.", why="Rewards putting the answer where the verifier can find it."),
+        step("comb", "reward_combiner", ["ver", "fmt"], instruction="Combine the two rewards.", why=""),
+        step("filter", "curriculum_filter", ["prompts", "base", "ver"], instruction="Keep prompts of medium difficulty.", why="Prompts the model always or never solves give zero advantage and waste rollout time."),
+        step("grpo", "grpo_trainer", ["base", "filter", "comb"], {"num_generations": 16, "beta": 0.0}, "Add the GRPO Trainer.", "Bigger groups give steadier advantages at scale."),
+        step("verl", "fw_verl", instruction="Run it with veRL.", why="veRL separates the rollout workers from the trainer and syncs the weights."),
+        step("gpu", "gpu_pool", {"count": 8}, "Add the GPUs.", ""),
+        step("vllm", "vllm_colocate", ["gpu"], {"mode": "server"}, "Generate on a separate vLLM server.", "At scale the bottleneck moves from the trainer to rollouts; a separate rollout server scales on its own and gets new weights after each step."),
+        step("evp", "eval_prompt_set", instruction="Add held-out prompts.", why=""),
+        step("bench", "benchmark_eval", ["grpo", "evp"], {"k": 1}, "Benchmark accuracy at each size.", "The fitted compute-performance curve decides whether to climb to the next size."),
+    ],
+    "extra_edges": [("verl", "grpo"), ("vllm", "grpo")],
+})
+
+rs.SCENARIOS.append({
+    "id": "long_horizon_credit", "kind": "pattern", "designs": [D08, D01],
+    "title": "Long-horizon agent: credit for each turn, not only the end",
+    "family": "grpo", "policy": "online", "signal": "end-of-task grader + per-turn scores", "cost": 4, "no_extras": True,
+    "keywords": ["long horizon", "credit assignment", "process reward", "per-turn", "multi-turn", "trajectory", "agent", "design 08"],
+    "when": "Success depends on many decisions inside one long try (tens of turns) and the only reliable signal is pass or fail at the end. Score the turns as well, add them up over the try, and keep the grader out of the agent's reach.",
+    "watch": "Share of groups where every try scores the same; how the per-turn scores relate to the final outcome; tries that farm step points without finishing; turns per try.",
+    "ablate": "Outcome only vs outcome plus per-turn scores; a discounted sum vs a plain sum over turns; with and without the bonus only counting when the task succeeded.",
+    "steps": [
+        step("base", "base_model", instruction="Add the model inside the agent.", why=""),
+        step("tasks", "task_set", instruction="Add long tasks.", why=""),
+        step("gym", "gym_environment", instruction="Add the gym.", why="Its grader gives the end-of-task outcome."),
+        step("agent", "agent_harness", ["gym"], {"max_turns": 60}, "Add the agent harness.", "Long tries: up to 60 turns."),
+        step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="Long-lived sandboxes, one per try."),
+        step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner.", why=""),
+        step("steps", "step_reward", {"how": "process reward model"}, "Score each turn.", "Turn-level process rewards give credit to the good turns of a failed try and blame to the bad turns of a lucky one."),
+        step("shaping", "reward_shaping", instruction="Add reward shaping.", why="A small progress bonus written as a potential difference."),
+        step("traj", "trajectory_reward", ["gym", "steps", "shaping"], {"aggregate": "discounted sum", "gate_on_success": True}, "Combine the turns into one score.", "The bonus terms only count when the task succeeded, so the agent cannot farm them."),
+        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5}, "Add the GRPO Trainer.", ""),
+        step("verl", "fw_verl", instruction="Run it with veRL.", why=""),
+        step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one GPU for the trainer.", ""),
+        step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on held-out tasks.", why=""),
+    ],
+    "extra_edges": [("runner", "grpo"), ("verl", "grpo"), ("gpu", "grpo")],
+})
+
+# The two recipes: complete solutions for one use case, each with a public solution.
+for sc in rs.SCENARIOS:
+    if sc["id"] == "agentic_incident_rca":
+        sc.update(kind="recipe", designs=[D01, D08], uses=["sandboxed_agent_tries", "long_horizon_credit"],
+                  solution={"title": "RL-Gym-Harbor", "url": "https://github.com/mortezakiadi/RL-Gym-Harbor"},
+                  evidence="Real run on EKS: Qwen2.5-7B named the right service in 48% of held-out tries instead of 20% after 16 GRPO steps.")
+    if sc["id"] == "ptrl_grpo_quiz":
+        sc.update(kind="recipe",
+                  solution={"title": "Post-Training-with-RL", "url": "https://github.com/mortezakiadi/Post-Training-with-RL"},
+                  evidence="Real run on EKS: the judged score of the quiz items went from 0.36 to 0.64.")

@@ -3822,5 +3822,658 @@
     "explanation": "Plugged into the trainer's add-ons port."
    }
   ]
+ },
+ {
+  "id": "sandboxed_agent_tries",
+  "title": "Sandboxed agent tries: one isolated sandbox per try",
+  "keywords": [
+   "sandbox",
+   "sandboxing",
+   "isolation",
+   "nitro",
+   "agent",
+   "gym",
+   "untrusted code",
+   "design 01"
+  ],
+  "summary": "Your agent runs tools or code that nobody reviewed, and every try must start from a clean world that cannot reach the cluster, other tries or the internet. Swap in any gym: the pattern stays the same.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model inside the agent.",
+    "explanation": "RL changes only its weights."
+   },
+   {
+    "ref": "tasks",
+    "action": "add",
+    "type_id": "task_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the tasks.",
+    "explanation": "Training tasks and held-out tasks."
+   },
+   {
+    "ref": "gym",
+    "action": "add",
+    "type_id": "gym_environment",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the gym.",
+    "explanation": "The world, its tools and the grader. The grader runs after the try and is out of the agent's reach."
+   },
+   {
+    "ref": "agent",
+    "action": "add",
+    "type_id": "agent_harness",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_env",
+      "from_port": "out_env"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the agent harness.",
+    "explanation": "The loop between the model and the gym's tools."
+   },
+   {
+    "ref": "sandbox",
+    "action": "add",
+    "type_id": "sandbox_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the sandbox pool.",
+    "explanation": "One fresh sandbox per try, started from a queue and deleted afterwards. On EKS Auto Mode each try gets its own Nitro Sandbox, a small virtual machine."
+   },
+   {
+    "ref": "runner",
+    "action": "add",
+    "type_id": "harbor_runner",
+    "connect_from": [
+     {
+      "ref": "agent",
+      "to_port": "in_agent",
+      "from_port": "out_agent"
+     },
+     {
+      "ref": "sandbox",
+      "to_port": "in_sandbox",
+      "from_port": "out_sandbox"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the runner.",
+    "explanation": "Starts the sandbox, lets the agent work, runs the grader and saves the try."
+   },
+   {
+    "ref": "traj",
+    "action": "add",
+    "type_id": "trajectory_reward",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_rewards",
+      "from_port": "out_outcome"
+     }
+    ],
+    "params": {
+     "aggregate": "outcome only"
+    },
+    "instruction": "Turn each try into one score.",
+    "explanation": "Here only the grader's outcome counts."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_prompts",
+      "from_port": "out_tasks"
+     },
+     {
+      "ref": "traj",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8,
+     "beta": 0.0,
+     "learning_rate": 2e-05
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": "The tries of the same task form each group."
+   },
+   {
+    "ref": "verl",
+    "action": "add",
+    "type_id": "fw_verl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with veRL.",
+    "explanation": ""
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 1
+    },
+    "instruction": "Add one GPU for the trainer.",
+    "explanation": "The model server the agents call gets its own GPU machine."
+   },
+   {
+    "ref": "eval",
+    "action": "add",
+    "type_id": "agent_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
+    "params": {},
+    "instruction": "Evaluate on held-out tasks.",
+    "explanation": ""
+   },
+   {
+    "action": "connect",
+    "from": "runner",
+    "to": "grpo",
+    "from_port": "out_rollouts",
+    "to_port": "in_addons",
+    "instruction": "Connect Runner (Harbor) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "verl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect veRL to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "rl_at_scale",
+  "title": "RL at scale: a separate rollout engine and weight sync",
+  "keywords": [
+   "scale",
+   "scaling rl",
+   "rollout engine",
+   "weight sync",
+   "async",
+   "verl",
+   "vllm",
+   "sglang",
+   "long tail",
+   "design 07"
+  ],
+  "summary": "A GRPO recipe works on a small run and you need more GPUs, longer answers or a bigger model. Generation moves to its own rollout engine, the trainer sends new weights after each step, and you watch where the time goes before climbing to the next size.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the starting model.",
+    "explanation": ""
+   },
+   {
+    "ref": "prompts",
+    "action": "add",
+    "type_id": "prompt_dataset",
+    "connect_from": [],
+    "params": {
+     "reference": "answer column (for a verifier)"
+    },
+    "instruction": "Add prompts with hidden reference answers.",
+    "explanation": ""
+   },
+   {
+    "ref": "ver",
+    "action": "add",
+    "type_id": "answer_verifier",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the answer verifier.",
+    "explanation": "Reward throughput matters at scale; code checks are fast and cannot be talked into a high score."
+   },
+   {
+    "ref": "fmt",
+    "action": "add",
+    "type_id": "format_reward",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add a small format reward.",
+    "explanation": "Rewards putting the answer where the verifier can find it."
+   },
+   {
+    "ref": "comb",
+    "action": "add",
+    "type_id": "reward_combiner",
+    "connect_from": [
+     {
+      "ref": "ver",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     },
+     {
+      "ref": "fmt",
+      "to_port": "in_rewards",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {},
+    "instruction": "Combine the two rewards.",
+    "explanation": ""
+   },
+   {
+    "ref": "filter",
+    "action": "add",
+    "type_id": "curriculum_filter",
+    "connect_from": [
+     {
+      "ref": "prompts",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "ver",
+      "to_port": "in_checker",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {},
+    "instruction": "Keep prompts of medium difficulty.",
+    "explanation": "Prompts the model always or never solves give zero advantage and waste rollout time."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "filter",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     },
+     {
+      "ref": "comb",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 16,
+     "beta": 0.0
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": "Bigger groups give steadier advantages at scale.",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server"
+      }
+     }
+    }
+   },
+   {
+    "action": "note",
+    "instruction": "Set the GRPO Trainer box's rollout engine to vLLM (colocate). Click ▸ on the trainer to see it.",
+    "explanation": "Generation is most of the time in GRPO; vLLM makes it several times faster."
+   },
+   {
+    "ref": "verl",
+    "action": "add",
+    "type_id": "fw_verl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with veRL.",
+    "explanation": "veRL separates the rollout workers from the trainer and syncs the weights."
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {
+     "count": 8
+    },
+    "instruction": "Add the GPUs.",
+    "explanation": ""
+   },
+   {
+    "ref": "evp",
+    "action": "add",
+    "type_id": "eval_prompt_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add held-out prompts.",
+    "explanation": ""
+   },
+   {
+    "ref": "bench",
+    "action": "add",
+    "type_id": "benchmark_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "evp",
+      "to_port": "in_prompts",
+      "from_port": "out_prompts"
+     }
+    ],
+    "params": {
+     "k": 1
+    },
+    "instruction": "Benchmark accuracy at each size.",
+    "explanation": "The fitted compute-performance curve decides whether to climb to the next size."
+   },
+   {
+    "action": "connect",
+    "from": "verl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect veRL to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
+ },
+ {
+  "id": "long_horizon_credit",
+  "title": "Long-horizon agent: credit for each turn, not only the end",
+  "keywords": [
+   "long horizon",
+   "credit assignment",
+   "process reward",
+   "per-turn",
+   "multi-turn",
+   "trajectory",
+   "agent",
+   "design 08"
+  ],
+  "summary": "Success depends on many decisions inside one long try (tens of turns) and the only reliable signal is pass or fail at the end. Score the turns as well, add them up over the try, and keep the grader out of the agent's reach.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the model inside the agent.",
+    "explanation": ""
+   },
+   {
+    "ref": "tasks",
+    "action": "add",
+    "type_id": "task_set",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add long tasks.",
+    "explanation": ""
+   },
+   {
+    "ref": "gym",
+    "action": "add",
+    "type_id": "gym_environment",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the gym.",
+    "explanation": "Its grader gives the end-of-task outcome."
+   },
+   {
+    "ref": "agent",
+    "action": "add",
+    "type_id": "agent_harness",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_env",
+      "from_port": "out_env"
+     }
+    ],
+    "params": {
+     "max_turns": 60
+    },
+    "instruction": "Add the agent harness.",
+    "explanation": "Long tries: up to 60 turns."
+   },
+   {
+    "ref": "sandbox",
+    "action": "add",
+    "type_id": "sandbox_pool",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add the sandbox pool.",
+    "explanation": "Long-lived sandboxes, one per try."
+   },
+   {
+    "ref": "runner",
+    "action": "add",
+    "type_id": "harbor_runner",
+    "connect_from": [
+     {
+      "ref": "agent",
+      "to_port": "in_agent",
+      "from_port": "out_agent"
+     },
+     {
+      "ref": "sandbox",
+      "to_port": "in_sandbox",
+      "from_port": "out_sandbox"
+     }
+    ],
+    "params": {},
+    "instruction": "Add the runner.",
+    "explanation": ""
+   },
+   {
+    "ref": "steps",
+    "action": "add",
+    "type_id": "step_reward",
+    "connect_from": [],
+    "params": {
+     "how": "process reward model"
+    },
+    "instruction": "Score each turn.",
+    "explanation": "Turn-level process rewards give credit to the good turns of a failed try and blame to the bad turns of a lucky one."
+   },
+   {
+    "ref": "shaping",
+    "action": "add",
+    "type_id": "reward_shaping",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Add reward shaping.",
+    "explanation": "A small progress bonus written as a potential difference."
+   },
+   {
+    "ref": "traj",
+    "action": "add",
+    "type_id": "trajectory_reward",
+    "connect_from": [
+     {
+      "ref": "gym",
+      "to_port": "in_rewards",
+      "from_port": "out_outcome"
+     },
+     {
+      "ref": "steps",
+      "to_port": "in_rewards",
+      "from_port": "out_steps"
+     },
+     {
+      "ref": "shaping",
+      "to_port": "in_rewards",
+      "from_port": "out_shaping"
+     }
+    ],
+    "params": {
+     "aggregate": "discounted sum",
+     "gate_on_success": true
+    },
+    "instruction": "Combine the turns into one score.",
+    "explanation": "The bonus terms only count when the task succeeded, so the agent cannot farm them."
+   },
+   {
+    "ref": "grpo",
+    "action": "add",
+    "type_id": "grpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_prompts",
+      "from_port": "out_tasks"
+     },
+     {
+      "ref": "traj",
+      "to_port": "in_reward",
+      "from_port": "out_reward"
+     }
+    ],
+    "params": {
+     "num_generations": 8,
+     "beta": 0.0,
+     "learning_rate": 2e-05
+    },
+    "instruction": "Add the GRPO Trainer.",
+    "explanation": ""
+   },
+   {
+    "ref": "verl",
+    "action": "add",
+    "type_id": "fw_verl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with veRL.",
+    "explanation": ""
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 1
+    },
+    "instruction": "Add one GPU for the trainer.",
+    "explanation": ""
+   },
+   {
+    "ref": "eval",
+    "action": "add",
+    "type_id": "agent_eval",
+    "connect_from": [
+     {
+      "ref": "grpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
+    "params": {},
+    "instruction": "Evaluate on held-out tasks.",
+    "explanation": ""
+   },
+   {
+    "action": "connect",
+    "from": "runner",
+    "to": "grpo",
+    "from_port": "out_rollouts",
+    "to_port": "in_addons",
+    "instruction": "Connect Runner (Harbor) to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "verl",
+    "to": "grpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect veRL to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "grpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to GRPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
  }
 ]

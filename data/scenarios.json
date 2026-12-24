@@ -20,7 +20,8 @@
    "lora"
   ],
   "pattern": "pattern_sft_baseline",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "classic_rlhf_ppo",
@@ -43,7 +44,8 @@
    "human feedback"
   ],
   "pattern": "pattern_classic_rlhf_ppo",
-  "size": 13
+  "size": 13,
+  "kind": "pattern"
  },
  {
   "id": "sft_then_dpo",
@@ -67,7 +69,8 @@
    "rejected"
   ],
   "pattern": "pattern_sft_then_dpo",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "grpo_rlvr",
@@ -92,7 +95,8 @@
    "think"
   ],
   "pattern": "pattern_grpo_rlvr",
-  "size": 14
+  "size": 14,
+  "kind": "pattern"
  },
  {
   "id": "kto_thumbs",
@@ -116,7 +120,8 @@
    "product"
   ],
   "pattern": "pattern_kto_thumbs",
-  "size": 6
+  "size": 6,
+  "kind": "pattern"
  },
  {
   "id": "orpo_single_stage",
@@ -138,7 +143,8 @@
    "one gpu"
   ],
   "pattern": "pattern_orpo_single_stage",
-  "size": 8
+  "size": 8,
+  "kind": "pattern"
  },
  {
   "id": "rlaif_constitutional",
@@ -161,7 +167,8 @@
    "harmless"
   ],
   "pattern": "pattern_rlaif_constitutional",
-  "size": 10
+  "size": 10,
+  "kind": "pattern"
  },
  {
   "id": "online_dpo_judge",
@@ -182,7 +189,8 @@
    "iterative"
   ],
   "pattern": "pattern_online_dpo_judge",
-  "size": 11
+  "size": 11,
+  "kind": "pattern"
  },
  {
   "id": "rejection_sampling_ft",
@@ -204,7 +212,8 @@
    "best answers"
   ],
   "pattern": "pattern_rejection_sampling_ft",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "rloo_code",
@@ -227,7 +236,8 @@
    "mbpp"
   ],
   "pattern": "pattern_rloo_code",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "best_of_n_prm",
@@ -251,7 +261,8 @@
    "test-time compute"
   ],
   "pattern": "pattern_best_of_n_prm",
-  "size": 7
+  "size": 7,
+  "kind": "pattern"
  },
  {
   "id": "ptrl_grpo_quiz",
@@ -274,7 +285,13 @@
    "aws quiz"
   ],
   "pattern": "pattern_ptrl_grpo_quiz",
-  "size": 8
+  "size": 8,
+  "kind": "recipe",
+  "solution": {
+   "title": "Post-Training-with-RL",
+   "url": "https://github.com/mortezakiadi/Post-Training-with-RL"
+  },
+  "evidence": "Real run on EKS: the judged score of the quiz items went from 0.36 to 0.64."
  },
  {
   "id": "spin_self_play",
@@ -296,7 +313,8 @@
    "demonstrations only"
   ],
   "pattern": "pattern_spin_self_play",
-  "size": 7
+  "size": 7,
+  "kind": "pattern"
  },
  {
   "id": "safe_rlhf_lagrangian",
@@ -322,7 +340,8 @@
    "epsilon-constraint"
   ],
   "pattern": "pattern_safe_rlhf_lagrangian",
-  "size": 15
+  "size": 15,
+  "kind": "pattern"
  },
  {
   "id": "pareto_reward_weights",
@@ -346,7 +365,8 @@
    "sweep"
   ],
   "pattern": "pattern_pareto_reward_weights",
-  "size": 14
+  "size": 14,
+  "kind": "pattern"
  },
  {
   "id": "rewarded_soups",
@@ -368,7 +388,8 @@
    "pareto"
   ],
   "pattern": "pattern_rewarded_soups",
-  "size": 14
+  "size": 14,
+  "kind": "pattern"
  },
  {
   "id": "rewards_in_context",
@@ -392,7 +413,8 @@
    "inference time"
   ],
   "pattern": "pattern_rewards_in_context",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "modpo_front",
@@ -414,7 +436,8 @@
    "margin"
   ],
   "pattern": "pattern_modpo_front",
-  "size": 11
+  "size": 11,
+  "kind": "pattern"
  },
  {
   "id": "iterative_dpo",
@@ -435,7 +458,8 @@
    "pairs from rollouts"
   ],
   "pattern": "pattern_iterative_dpo",
-  "size": 9
+  "size": 9,
+  "kind": "pattern"
  },
  {
   "id": "agentic_incident_rca",
@@ -470,6 +494,128 @@
    "sre"
   ],
   "pattern": "pattern_agentic_incident_rca",
-  "size": 14
+  "size": 14,
+  "kind": "recipe",
+  "designs": [
+   {
+    "num": "01",
+    "title": "Sandboxing and secure execution",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing"
+   },
+   {
+    "num": "08",
+    "title": "Long-horizon reasoning",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-long-horizon"
+   }
+  ],
+  "uses": [
+   "sandboxed_agent_tries",
+   "long_horizon_credit"
+  ],
+  "solution": {
+   "title": "RL-Gym-Harbor",
+   "url": "https://github.com/mortezakiadi/RL-Gym-Harbor"
+  },
+  "evidence": "Real run on EKS: Qwen2.5-7B named the right service in 48% of held-out tries instead of 20% after 16 GRPO steps."
+ },
+ {
+  "id": "sandboxed_agent_tries",
+  "title": "Sandboxed agent tries: one isolated sandbox per try",
+  "family": "grpo",
+  "policy": "online",
+  "signal": "the gym's grader",
+  "cost": 3,
+  "when": "Your agent runs tools or code that nobody reviewed, and every try must start from a clean world that cannot reach the cluster, other tries or the internet. Swap in any gym: the pattern stays the same.",
+  "watch": "Sandbox start time, tries that time out, any try that reaches a host it should not, and that each try's world starts identical.",
+  "ablate": "Plain containers vs one Nitro Sandbox per try (start time and cost); warm sandboxes vs created on demand.",
+  "keywords": [
+   "sandbox",
+   "sandboxing",
+   "isolation",
+   "nitro",
+   "agent",
+   "gym",
+   "untrusted code",
+   "design 01"
+  ],
+  "pattern": "pattern_sandboxed_agent_tries",
+  "size": 11,
+  "kind": "pattern",
+  "designs": [
+   {
+    "num": "01",
+    "title": "Sandboxing and secure execution",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing"
+   }
+  ]
+ },
+ {
+  "id": "rl_at_scale",
+  "title": "RL at scale: a separate rollout engine and weight sync",
+  "family": "grpo",
+  "policy": "online",
+  "signal": "automatic checker",
+  "cost": 4,
+  "when": "A GRPO recipe works on a small run and you need more GPUs, longer answers or a bigger model. Generation moves to its own rollout engine, the trainer sends new weights after each step, and you watch where the time goes before climbing to the next size.",
+  "watch": "Step time split into rollout, reward, training and weight sync; the slowest rollouts (long tail); policy staleness; the gap between the trainer's and the engine's log-probabilities; reward per GPU-hour.",
+  "ablate": "Rollouts on the training GPUs vs a separate engine; synchronous vs one-step-stale updates; each size about 4x the last before committing the big budget.",
+  "keywords": [
+   "scale",
+   "scaling rl",
+   "rollout engine",
+   "weight sync",
+   "async",
+   "verl",
+   "vllm",
+   "sglang",
+   "long tail",
+   "design 07"
+  ],
+  "pattern": "pattern_rl_at_scale",
+  "size": 11,
+  "kind": "pattern",
+  "designs": [
+   {
+    "num": "07",
+    "title": "Scaling RL",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-scaling-rl"
+   }
+  ]
+ },
+ {
+  "id": "long_horizon_credit",
+  "title": "Long-horizon agent: credit for each turn, not only the end",
+  "family": "grpo",
+  "policy": "online",
+  "signal": "end-of-task grader + per-turn scores",
+  "cost": 4,
+  "when": "Success depends on many decisions inside one long try (tens of turns) and the only reliable signal is pass or fail at the end. Score the turns as well, add them up over the try, and keep the grader out of the agent's reach.",
+  "watch": "Share of groups where every try scores the same; how the per-turn scores relate to the final outcome; tries that farm step points without finishing; turns per try.",
+  "ablate": "Outcome only vs outcome plus per-turn scores; a discounted sum vs a plain sum over turns; with and without the bonus only counting when the task succeeded.",
+  "keywords": [
+   "long horizon",
+   "credit assignment",
+   "process reward",
+   "per-turn",
+   "multi-turn",
+   "trajectory",
+   "agent",
+   "design 08"
+  ],
+  "pattern": "pattern_long_horizon_credit",
+  "size": 13,
+  "kind": "pattern",
+  "designs": [
+   {
+    "num": "08",
+    "title": "Long-horizon reasoning",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-long-horizon"
+   },
+   {
+    "num": "01",
+    "title": "Sandboxing and secure execution",
+    "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing"
+   }
+  ]
  }
 ]

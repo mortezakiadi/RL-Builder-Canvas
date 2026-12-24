@@ -1,8 +1,14 @@
 [
  {
+  "name": "Recipes · complete solutions",
+  "color": "#10b981",
+  "blurb": "A recipe combines patterns into one complete solution for a use case, with real settings and a public solution that shows it working. Drop it to get the whole solution on the canvas.",
+  "rl": true
+ },
+ {
   "name": "Patterns · one-drop pipelines",
   "color": "#FF9900",
-  "blurb": "Drop a complete, wired pipeline in one move.",
+  "blurb": "A pattern solves one technical problem and keeps working when the data or domain changes. Drop a complete, wired pipeline in one move.",
   "rl": true,
   "patterns": true
  },

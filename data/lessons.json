@@ -672,12 +672,12 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 7
+     "n": 10
     },
     {
      "id": "gpu_pool",
      "port": "in_addons",
-     "n": 7
+     "n": 10
     },
     {
      "id": "fw_trl",
@@ -695,19 +695,39 @@
      "n": 4
     },
     {
+     "id": "fw_verl",
+     "port": "in_addons",
+     "n": 4
+    },
+    {
      "id": "reward_combiner",
      "port": "in_reward",
+     "n": 3
+    },
+    {
+     "id": "task_set",
+     "port": "in_prompts",
+     "n": 3
+    },
+    {
+     "id": "trajectory_reward",
+     "port": "in_reward",
+     "n": 3
+    },
+    {
+     "id": "harbor_runner",
+     "port": "in_addons",
+     "n": 3
+    },
+    {
+     "id": "curriculum_filter",
+     "port": "in_prompts",
      "n": 2
     },
     {
      "id": "llm_judge_reward",
      "port": "in_reward",
      "n": 2
-    },
-    {
-     "id": "curriculum_filter",
-     "port": "in_prompts",
-     "n": 1
     },
     {
      "id": "custom_scorer",
@@ -728,26 +748,6 @@
      "id": "pareto_sweep",
      "port": "in_addons",
      "n": 1
-    },
-    {
-     "id": "task_set",
-     "port": "in_prompts",
-     "n": 1
-    },
-    {
-     "id": "trajectory_reward",
-     "port": "in_reward",
-     "n": 1
-    },
-    {
-     "id": "harbor_runner",
-     "port": "in_addons",
-     "n": 1
-    },
-    {
-     "id": "fw_verl",
-     "port": "in_addons",
-     "n": 1
     }
    ],
    "before": [
@@ -755,6 +755,16 @@
      "id": "experiment_tracker",
      "port": "in_metrics",
      "n": 4
+    },
+    {
+     "id": "agent_eval",
+     "port": "in_model",
+     "n": 3
+    },
+    {
+     "id": "benchmark_eval",
+     "port": "in_model",
+     "n": 2
     },
     {
      "id": "win_rate_eval",
@@ -767,11 +777,6 @@
      "n": 2
     },
     {
-     "id": "benchmark_eval",
-     "port": "in_model",
-     "n": 1
-    },
-    {
      "id": "custom_eval",
      "port": "in_model",
      "n": 1
@@ -780,20 +785,18 @@
      "id": "safety_eval",
      "port": "in_model",
      "n": 1
-    },
-    {
-     "id": "agent_eval",
-     "port": "in_model",
-     "n": 1
     }
    ],
    "scenarios": [
     "agentic_incident_rca",
     "grpo_rlvr",
+    "long_horizon_credit",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
     "rewarded_soups",
-    "safe_rlhf_lagrangian"
+    "rl_at_scale",
+    "safe_rlhf_lagrangian",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -2447,12 +2450,12 @@
     {
      "id": "curriculum_filter",
      "port": "in_checker",
-     "n": 1
+     "n": 2
     },
     {
      "id": "reward_combiner",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     },
     {
      "id": "rejection_sampler",
@@ -2462,7 +2465,8 @@
    ],
    "scenarios": [
     "grpo_rlvr",
-    "rejection_sampling_ft"
+    "rejection_sampling_ft",
+    "rl_at_scale"
    ]
   }
  },
@@ -2505,11 +2509,12 @@
     {
      "id": "reward_combiner",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "grpo_rlvr"
+    "grpo_rlvr",
+    "rl_at_scale"
    ]
   }
  },
@@ -2666,12 +2671,12 @@
     {
      "id": "answer_verifier",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     },
     {
      "id": "format_reward",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     },
     {
      "id": "length_penalty",
@@ -2683,7 +2688,7 @@
     {
      "id": "grpo_trainer",
      "port": "in_reward",
-     "n": 2
+     "n": 3
     },
     {
      "id": "online_dpo_trainer",
@@ -2694,7 +2699,8 @@
    "scenarios": [
     "grpo_rlvr",
     "online_dpo_judge",
-    "pareto_reward_weights"
+    "pareto_reward_weights",
+    "rl_at_scale"
    ]
   }
  },
@@ -3006,28 +3012,29 @@
     {
      "id": "prompt_dataset",
      "port": "in_prompts",
-     "n": 1
+     "n": 2
     },
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 1
+     "n": 2
     },
     {
      "id": "answer_verifier",
      "port": "in_checker",
-     "n": 1
+     "n": 2
     }
    ],
    "before": [
     {
      "id": "grpo_trainer",
      "port": "in_prompts",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "grpo_rlvr"
+    "grpo_rlvr",
+    "rl_at_scale"
    ]
   }
  },
@@ -3063,7 +3070,7 @@
     {
      "id": "eval_prompt_set",
      "port": "in_prompts",
-     "n": 4
+     "n": 5
     },
     {
      "id": "sft_trainer",
@@ -3073,7 +3080,7 @@
     {
      "id": "grpo_trainer",
      "port": "in_model",
-     "n": 1
+     "n": 2
     },
     {
      "id": "rloo_trainer",
@@ -3091,6 +3098,7 @@
    "scenarios": [
     "grpo_rlvr",
     "rejection_sampling_ft",
+    "rl_at_scale",
     "rloo_code",
     "sft_baseline"
    ]
@@ -3831,12 +3839,12 @@
      "n": 3
     },
     {
-     "id": "ppo_trainer",
+     "id": "curriculum_filter",
      "port": "in_prompts",
-     "n": 1
+     "n": 2
     },
     {
-     "id": "curriculum_filter",
+     "id": "ppo_trainer",
      "port": "in_prompts",
      "n": 1
     },
@@ -3860,6 +3868,7 @@
     "ptrl_grpo_quiz",
     "rejection_sampling_ft",
     "rewarded_soups",
+    "rl_at_scale",
     "rlaif_constitutional",
     "rloo_code",
     "safe_rlhf_lagrangian"
@@ -3976,7 +3985,7 @@
     {
      "id": "grpo_trainer",
      "port": "in_model",
-     "n": 7
+     "n": 10
     },
     {
      "id": "sft_trainer",
@@ -3989,17 +3998,17 @@
      "n": 4
     },
     {
+     "id": "curriculum_filter",
+     "port": "in_model",
+     "n": 2
+    },
+    {
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 2
     },
     {
      "id": "lora_adapter",
-     "port": "in_model",
-     "n": 1
-    },
-    {
-     "id": "curriculum_filter",
      "port": "in_model",
      "n": 1
     },
@@ -4031,6 +4040,7 @@
     "grpo_rlvr",
     "iterative_dpo",
     "kto_thumbs",
+    "long_horizon_credit",
     "modpo_front",
     "online_dpo_judge",
     "orpo_single_stage",
@@ -4039,9 +4049,11 @@
     "rejection_sampling_ft",
     "rewarded_soups",
     "rewards_in_context",
+    "rl_at_scale",
     "rlaif_constitutional",
     "rloo_code",
     "safe_rlhf_lagrangian",
+    "sandboxed_agent_tries",
     "sft_baseline",
     "sft_then_dpo",
     "spin_self_play"
@@ -4164,7 +4176,7 @@
     {
      "id": "benchmark_eval",
      "port": "in_prompts",
-     "n": 4
+     "n": 5
     },
     {
      "id": "safety_eval",
@@ -4190,6 +4202,7 @@
     "rejection_sampling_ft",
     "rewarded_soups",
     "rewards_in_context",
+    "rl_at_scale",
     "rlaif_constitutional",
     "rloo_code",
     "safe_rlhf_lagrangian",
@@ -4478,11 +4491,14 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 1
+     "n": 4
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "rl_at_scale",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -4498,16 +4514,19 @@
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 7
+     "n": 10
     }
    ],
    "scenarios": [
     "agentic_incident_rca",
     "grpo_rlvr",
+    "long_horizon_credit",
     "pareto_reward_weights",
     "ptrl_grpo_quiz",
     "rewarded_soups",
-    "safe_rlhf_lagrangian"
+    "rl_at_scale",
+    "safe_rlhf_lagrangian",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5116,16 +5135,18 @@
     {
      "id": "grpo_trainer",
      "port": "in_prompts",
-     "n": 1
+     "n": 3
     },
     {
      "id": "agent_eval",
      "port": "in_tasks",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5188,16 +5209,18 @@
     {
      "id": "agent_harness",
      "port": "in_env",
-     "n": 1
+     "n": 3
     },
     {
      "id": "trajectory_reward",
      "port": "in_rewards",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5279,18 +5302,20 @@
     {
      "id": "gym_environment",
      "port": "in_env",
-     "n": 1
+     "n": 3
     }
    ],
    "before": [
     {
      "id": "harbor_runner",
      "port": "in_agent",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5342,11 +5367,13 @@
     {
      "id": "harbor_runner",
      "port": "in_sandbox",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5397,23 +5424,25 @@
     {
      "id": "agent_harness",
      "port": "in_agent",
-     "n": 1
+     "n": 3
     },
     {
      "id": "sandbox_pool",
      "port": "in_sandbox",
-     "n": 1
+     "n": 3
     }
    ],
    "before": [
     {
      "id": "grpo_trainer",
      "port": "in_addons",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5430,11 +5459,12 @@
     {
      "id": "trajectory_reward",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit"
    ]
   }
  },
@@ -5479,11 +5509,12 @@
     {
      "id": "trajectory_reward",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit"
    ]
   }
  },
@@ -5623,17 +5654,17 @@
     {
      "id": "gym_environment",
      "port": "in_rewards",
-     "n": 1
+     "n": 3
     },
     {
      "id": "step_reward",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     },
     {
      "id": "reward_shaping",
      "port": "in_rewards",
-     "n": 1
+     "n": 2
     },
     {
      "id": "agent_constitution",
@@ -5645,11 +5676,13 @@
     {
      "id": "grpo_trainer",
      "port": "in_reward",
-     "n": 1
+     "n": 3
     }
    ],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },
@@ -5665,17 +5698,19 @@
     {
      "id": "grpo_trainer",
      "port": "in_model",
-     "n": 1
+     "n": 3
     },
     {
      "id": "task_set",
      "port": "in_tasks",
-     "n": 1
+     "n": 3
     }
    ],
    "before": [],
    "scenarios": [
-    "agentic_incident_rca"
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries"
    ]
   }
  },

@@ -219,12 +219,14 @@
     list.innerHTML = "";
     const byCat = {};
     Object.values(catalog.components).forEach(ct => { if (!ct.internal) (byCat[ct.category] ||= []).push(ct); });
-    const patterns = [], generalComps = [];
+    const patterns = [], recipes = [], generalComps = [];
     Object.entries(catalog.composites).forEach(([id, sp]) => {
-      const item = { id, display_name: sp.display_name, category: sp.scenario ? "Patterns · one-drop pipelines" : "Composites", __composite: true, scenario: sp.scenario, size: (sp.nodes || []).length };
+      const recipe = sp.kind === "recipe";
+      const item = { id, display_name: sp.display_name, category: sp.scenario ? (recipe ? "Recipes · complete solutions" : "Patterns · one-drop pipelines") : "Composites", __composite: true, recipe, scenario: sp.scenario, size: (sp.nodes || []).length };
       if (sp.concept) return;  // concept builds are reached from the Ask box, not the palette
-      (sp.scenario ? patterns : generalComps).push(item);
+      (sp.scenario ? (recipe ? recipes : patterns) : generalComps).push(item);
     });
+    if (recipes.length) byCat["Recipes · complete solutions"] = recipes;
     if (patterns.length) byCat["Patterns · one-drop pipelines"] = patterns;
     if (generalComps.length) byCat["Composites"] = generalComps;
     const groups = catalog.groups.length ? catalog.groups.map(g => g.name) : Object.keys(byCat);
@@ -254,7 +256,7 @@
       wrap.appendChild(head);
       const box = document.createElement("div");
       box.className = "cat-items";
-      if (!cat.startsWith("Patterns")) items.sort((a, b) => a.display_name.localeCompare(b.display_name));
+      if (!cat.startsWith("Patterns") && !cat.startsWith("Recipes")) items.sort((a, b) => a.display_name.localeCompare(b.display_name));
       items.forEach(ct => box.appendChild(paletteItem(ct, cat)));
       wrap.appendChild(box);
       list.appendChild(wrap);
@@ -275,7 +277,7 @@
     const learnBtn = ct.__composite ? "" : `<button class="pal-learn" title="Learn what this does">Learn</button>`;
     const sizeBadge = ct.__composite && ct.size ? `<span class="pal-size">${ct.size}</span>` : "";
     el.innerHTML = `${iconHtml}<span class="pal-name">${ct.display_name}</span>${sizeBadge}${learnBtn}`;
-    el.title = ct.__composite ? (ct.scenario ? `Drops a complete wired pipeline (${ct.size} components). Use the Scenarios gallery to build it step by step or watch a demo.` : "Composite (drops as multiple)") : (ct.description || "");
+    el.title = ct.__composite ? (ct.recipe ? `Drops the whole solution (${ct.size} components): the patterns it combines, with real settings. The Scenarios gallery shows which designs it implements and its public solution.` : ct.scenario ? `Drops a complete wired pipeline (${ct.size} components). Use the Scenarios gallery to build it step by step or watch a demo.` : "Composite (drops as multiple)") : (ct.description || "");
     if (ct.__composite && ct.scenario) el.classList.add("pattern");
     const lb = el.querySelector(".pal-learn");
     if (lb) {

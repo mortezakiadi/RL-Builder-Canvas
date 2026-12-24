@@ -146,15 +146,23 @@
 
   // ------------------------------------------------------------ scenarios
   const cost = (n) => `compute ${"●".repeat(n)}<span class="dim">${"●".repeat(5 - n)}</span>`;
+  // Which public designs a pattern or recipe implements, the patterns a recipe combines, and its public solution.
+  function provenance(s) {
+    const d = (s.designs || []).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">Design ${esc(x.num)}: ${esc(x.title)}</a>`).join(", ");
+    const uses = (s.uses || []).map(id => (scenarios.find(x => x.id === id) || {}).title).filter(Boolean);
+    return (d ? `<div class="sc-prov">Implements ${d}</div>` : "")
+      + (uses.length ? `<div class="sc-prov">Combines the patterns: ${uses.map(esc).join("; ")}</div>` : "")
+      + (s.solution ? `<div class="sc-prov">Public solution: <a href="${esc(s.solution.url)}" target="_blank" rel="noopener">${esc(s.solution.title)}</a>${s.evidence ? ` · ${esc(s.evidence)}` : ""}</div>` : "");
+  }
   function scenarioCard(s) {
     return `<div class="sc-card" data-id="${s.id}">
       <div class="sc-title">${esc(s.title)}</div>
       <div class="sc-tags"><span>${esc(s.signal)}</span><span>${esc(s.policy)}</span><span title="relative compute cost">${cost(s.cost)}</span><span>${s.size} parts</span></div>
-      <div class="sc-when">${esc(s.when)}</div>
+      <div class="sc-when">${esc(s.when)}</div>${provenance(s)}
       <div class="sc-actions">
         <button class="primary" data-act="demo">▶ Watch demo</button>
         <button data-act="guide">Build step by step</button>
-        <button data-act="drop">Drop whole pipeline</button>
+        <button data-act="drop">${s.kind === "recipe" ? "Drop the whole solution" : "Drop whole pipeline"}</button>
         <button class="ghost" data-act="detail">Details</button>
       </div></div>`;
   }
@@ -181,10 +189,12 @@
   }
   function showScenarios() {
     const groups = [["Online RL", s => s.policy === "online"], ["Offline and semi-online", s => s.policy === "offline" || s.policy === "semi-online"], ["No training", s => s.policy === "none"]];
-    let html = '<p class="lead">Each scenario is a complete post-training pipeline. Watch it build itself with narration, build it yourself one step at a time, or drop the whole wired pipeline in one move and edit it.</p>';
+    let html = '<p class="lead">A <b>recipe</b> is a complete solution for one use case: it combines patterns, fixes the real settings and links to a public solution that shows it working. A <b>pattern</b> solves one technical problem and keeps working when the data or domain changes. Watch either build itself with narration, build it one step at a time, or drop it in one move and edit it.</p>';
+    const recipes = scenarios.filter(s => s.kind === "recipe");
+    if (recipes.length) html += `<h3>Recipes: complete solutions</h3><div class="sc-grid">${recipes.map(scenarioCard).join("")}</div>`;
     groups.forEach(([label, f]) => {
-      const list = scenarios.filter(f); if (!list.length) return;
-      html += `<h3>${label}</h3><div class="sc-grid">${list.map(scenarioCard).join("")}</div>`;
+      const list = scenarios.filter(s => s.kind !== "recipe" && f(s)); if (!list.length) return;
+      html += `<h3>Patterns: ${label.toLowerCase()}</h3><div class="sc-grid">${list.map(scenarioCard).join("")}</div>`;
     });
     modal("Scenarios & demos", html, true);
     wireScenarioButtons($("modal-body"));
@@ -193,7 +203,7 @@
     const s = scenarios.find(x => x.id === id), path = paths.find(p => p.id === id); if (!s) return;
     const steps = path.steps.filter(x => x.action === "add").map(x => `<li><b>${esc(cat.components[x.type_id].display_name)}</b>: ${esc(x.explanation || x.instruction)}</li>`).join("");
     modal(s.title, `<div class="detail">
-      <p><b>Use it when:</b> ${esc(s.when)}</p>
+      <p><b>Use it when:</b> ${esc(s.when)}</p>${provenance(s)}
       <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
       <p><b>Parts, in build order:</b></p><ol>${steps}</ol></div>
@@ -879,7 +889,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=76";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=77";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

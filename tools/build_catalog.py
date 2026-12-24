@@ -28,6 +28,7 @@ import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
 import rl_lessons as rlz  # noqa: E402
 import rl_agentic  # noqa: E402,F401  (adds the Agentic RL palette to the three modules above)
+import rl_design_patterns  # noqa: E402,F401  (patterns from the public designs, and which scenarios are recipes)
 # The RL Builder carries only the RL palettes. The general AI building blocks live in the
 # AI Builder Canvas (github.com/mortezakiadi/AI-Builder-Canvas); this build includes them only
 # when their source files are present.
@@ -544,16 +545,18 @@ def main():
             patterns[pid] = {"display_name": sc["title"], "concept": sc["id"], "nodes": nodes, "edges": edges}
             concept_paths[sc["id"]] = {"id": sc["id"], "title": sc["title"], "keywords": [], "summary": "", "steps": steps_out, "pattern": pid}
             continue
-        patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "nodes": nodes, "edges": edges}
+        patterns[pid] = {"display_name": sc["title"], "scenario": sc["id"], "kind": sc.get("kind", "pattern"), "nodes": nodes, "edges": edges}
         paths.append({"id": sc["id"], "title": sc["title"], "keywords": sc["keywords"], "summary": sc["when"], "scenario": True, "steps": steps_out})
         scenarios_out.append({k: sc[k] for k in ("id", "title", "family", "policy", "signal", "cost", "when", "watch", "ablate", "keywords")}
-                             | {"pattern": pid, "size": len(nodes)})
+                             | {"pattern": pid, "size": len(nodes), "kind": sc.get("kind", "pattern")}
+                             | {k: sc[k] for k in ("designs", "uses", "solution", "evidence") if k in sc})
 
     composites = dict(patterns)
     composites.update(base_composites)
 
     groups = [{"name": n, "color": col, "blurb": b, "rl": True} for (n, col, b) in rc.RL_GROUPS]
-    groups.insert(0, {"name": "Patterns · one-drop pipelines", "color": "#FF9900", "blurb": "Drop a complete, wired pipeline in one move.", "rl": True, "patterns": True})
+    groups.insert(0, {"name": "Patterns · one-drop pipelines", "color": "#FF9900", "blurb": "A pattern solves one technical problem and keeps working when the data or domain changes. Drop a complete, wired pipeline in one move.", "rl": True, "patterns": True})
+    groups.insert(0, {"name": "Recipes · complete solutions", "color": "#10b981", "blurb": "A recipe combines patterns into one complete solution for a use case, with real settings and a public solution that shows it working. Drop it to get the whole solution on the canvas.", "rl": True})
     seen = set()
     for c in base_components:
         if c["category"] not in seen:

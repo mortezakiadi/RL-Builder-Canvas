@@ -241,3 +241,4 @@ main { display: flex; }
 .ch-show { display: inline-block; padding: 1px 8px; margin: 0 2px; border-radius: 10px; background: rgba(245,158,11,.16); color: #fbbf24; text-decoration: none; font-weight: 600; border: 1px solid rgba(245,158,11,.5); }
 .ch-show:hover, .ch-show.on { background: #f59e0b; color: #111; }
 .iv-row { cursor: pointer; border-radius: 4px; padding: 1px 3px; } .iv-row:hover { background: rgba(148,163,184,.12); } .iv-row.on { background: rgba(245,158,11,.2); }
+.sc-prov { font-size: 11.5px; color: var(--text2); margin-top: 4px; } .sc-prov a { color: #7dd3fc; }

@@ -253,3 +253,10 @@ main { display: flex; }
 .code-mark { position: absolute; left: 0; right: 0; background: rgba(245,158,11,.28); border-left: 3px solid #f59e0b; pointer-events: none; }
 
 .iv-hidden { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 10px; background: #334155; color: #cbd5e1; vertical-align: 1px; }
+
+/* the Infrastructure side panel: drag its edge to resize it, or fold it away with the arrow */
+.iv-grip { flex: 0 0 8px; position: relative; cursor: col-resize; background: transparent; border-left: 1px solid var(--border); }
+.iv-grip:hover { background: rgba(148,163,184,.15); }
+.iv-toggle { position: absolute; top: 10px; left: -11px; width: 20px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; z-index: 5; font-size: 14px; line-height: 1; }
+#infra-view .iv-side { border-left: 0; }
+#infra-view.iv-folded .iv-side { display: none; }

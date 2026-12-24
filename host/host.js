@@ -912,6 +912,29 @@
   }
   // The Infrastructure view: the architecture of this pipeline drawn full size in the canvas area.
   let infraOn = false;
+  // The Infrastructure side panel: fold it away with the arrow, or drag its edge to resize it. Both are remembered.
+  (function sidePanel() {
+    const view = $("infra-view"), side = $("iv-side"), grip = $("iv-grip"), tog = $("iv-toggle"); if (!view || !side || !grip || !tog) return;
+    const KEY = "rlc_iv_side";
+    let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+    const apply = () => {
+      view.classList.toggle("iv-folded", !!st.folded);
+      tog.textContent = st.folded ? "‹" : "›"; tog.title = st.folded ? "Show the panel" : "Hide the panel";
+      if (st.width) { side.style.width = st.width + "px"; side.style.flex = `0 0 ${st.width}px`; }
+    };
+    tog.onclick = (e) => { e.stopPropagation(); st.folded = !st.folded; save(); apply(); };
+    grip.addEventListener("mousedown", (e) => {
+      if (e.target === tog || st.folded) return;
+      e.preventDefault();
+      const x0 = e.clientX, w0 = side.getBoundingClientRect().width;
+      const frame = $("infra-editor"); if (frame) frame.style.pointerEvents = "none";   // keep the drag when the pointer passes over the canvas
+      const mv = (ev) => { st.width = Math.round(Math.min(Math.max(220, w0 + (x0 - ev.clientX)), window.innerWidth * 0.6)); apply(); };
+      const up = () => { if (frame) frame.style.pointerEvents = ""; window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); save(); };
+      window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    });
+    apply();
+  })();
   function setView(v) {
     if (v === "infra" && !infraOn) { send("request_graph", "infra"); return; }   // the graph reply calls showInfra()
     infraOn = v === "infra";
@@ -952,7 +975,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=109";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=111";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

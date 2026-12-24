@@ -554,6 +554,26 @@
       else if (/^vllm\d+$/.test(n.id)) n.aliases = ["vllm-" + n.id.slice(4) + "\\b", "vllm serve"];
       else if (ALIAS[n.id]) n.aliases = ALIAS[n.id];
     });
+    // What each part does for a pod that uses it, shown when a link lights it up.
+    const RELATION = {
+      sa: "the pod's identity inside Kubernetes. setup.sh links this ServiceAccount to the IAM role with EKS Pod Identity, so every pod that runs as it gets that role's permissions.",
+      podid: "runs on every machine. When code in the pod calls AWS, this agent hands it short-lived credentials for the IAM role linked to the pod's ServiceAccount, so no access keys are stored anywhere.",
+      iam: "says what those credentials may do: read and write the S3 bucket, use the trial queue, and call the Bedrock judge. Nothing else.",
+      s3: "holds the code bundle, the LoRA adapters, every trial and the results. Pods copy what they need from it and write their results back to it.",
+      sqs: "holds one message per try. The trainer puts the messages on it, and each trial pod takes exactly one.",
+      ecr: "holds the images the containers start from. The machine pulls the image when the pod starts.",
+      pvc: "the bucket name, the Region and your settings, given to every container as environment variables.",
+      secret: "holds HF_TOKEN. Kubernetes passes it to the containers as an environment variable; it is never in a file you download.",
+      cm: "the exported training script, mounted into the trainer's container at /app.",
+      quota: "caps how many GPUs and pods this namespace may ask for, so a mistake cannot start dozens of machines.",
+      netpol: "decides which pods may connect to which: only pods of this namespace may reach these pods.",
+      keda: "watches the queue length and starts one trial pod for each waiting message.",
+      karpenter: "starts a machine of the right type when a pod is waiting, and removes it 5 minutes after it is empty.",
+      nvidia: "tells Kubernetes how many GPUs each machine has, so a pod that asks for 1 GPU lands on a machine with a free one.",
+      judge: "a model on Amazon Bedrock, called over the API to score answers or check the agent's runs against the rules.",
+      hub: "where the base model is downloaded from when a pod starts.",
+    };
+    nodes.forEach(n => { if (RELATION[n.id]) n.relation = RELATION[n.id]; });
     const keepXY = L.v === 2;   // positions saved before the nested drawing would pull parts out of their machines
     // A drawing saved before the nested one also had other names for the same ids: keep only its colours there.
     nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y", "label"] : []), "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });

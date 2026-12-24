@@ -1849,6 +1849,11 @@
   // The lines under a part or box in Properties. A line that names another part on the canvas
   // (ServiceAccount rl-trainer, ConfigMap rl-canvas-settings, Amazon S3 ...) is a link: click it and
   // that part lights up, with an arrow from the part you are looking at.
+  // What a lit part does for the part you started from, one plain sentence (from the part's "relation" text).
+  function relationNotes(ids) {
+    return ids.map(id => { const n = nodeById(id); if (!n) return ""; const why = n.relation || (n.info || []).find(x => x && !/^(Pod spec|placement)/.test(x)) || "";
+      return why ? `${n.label}: ${why}` : ""; });
+  }
   function infoLines(lines, fromId) {
     const inf = document.createElement("div"); inf.className = "node-info";
     const strip = (x) => String(x || "").replace(/^(Amazon|AWS) /, "").replace(/ (agent|queue)$/, "");
@@ -1864,7 +1869,7 @@
       d.textContent = l;
       if (hits.length) {
         d.className += " info-link"; d.title = "Click to show " + hits.map(h => h.a).join(", ") + " on the canvas";
-        d.onclick = () => showHighlight({ label: l.trim(), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
+        d.onclick = () => showHighlight({ label: l.trim(), notes: relationNotes(hits.map(h => h.id)), chains: hits.map(h => fromId ? [fromId, h.id] : [h.id]) });
       }
       inf.appendChild(d);
     });
@@ -2839,7 +2844,7 @@
     }).join("\n");
     pre.querySelectorAll(".code-link").forEach(el => el.onclick = () => {
       const ids = el.dataset.to.split(" ");
-      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
+      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), notes: relationNotes(ids), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
     });
   }
   function renderCode(body, code, title, fromId) {
@@ -2892,7 +2897,7 @@
     }));
     if (p.connect) design.edges.forEach(e => { if (nodes.has(e.source.node) && nodes.has(e.target.node)) pairs.push([e.source.node, e.target.node]); });
     if (!nodes.size) { toast("Those parts are not on the canvas any more.", "warn"); return; }
-    highlight = { label: p.label || "", nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links, edgeIds };
+    highlight = { label: p.label || "", notes: p.notes || [], nodes, slots, pairs: pairs.filter(([a, b]) => a !== b), links, edgeIds };
     render(); updateHighlightLabel();
     // bring the highlighted parts into view without zooming in past 100%
     const ns = [...nodes].map(nodeById), r = svg.getBoundingClientRect();
@@ -2926,7 +2931,11 @@
     let el = $("hl-label");
     if (!el) { el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el); }
     el.hidden = !highlight;
-    if (highlight) { el.innerHTML = `<b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b> <button class="tb" id="hl-stop">Stop</button>`; $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); }; }
+    if (highlight) {
+      const notes = (highlight.notes || []).filter(Boolean);
+      el.innerHTML = `<div><b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
+      $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); };
+    }
   }
   function setupLayoutMode() {
     document.body.classList.add("layout-mode");

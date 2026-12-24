@@ -663,7 +663,7 @@ def spin_pairs(model_id, demos, max_new_tokens):
     recipe.stages.forEach((s, i) => {
       lines.push(`# ---------------------------------------------------------------- stage ${i + 1}: ${s.name}`);
       const stageStart = lines.length;
-      if (s.framework !== "TRL") { lines.push(`# This stage is set to run on ${s.framework}. Use recipe.json with ${s.framework}'s own launcher; no TRL code is generated for it.`, ""); return; }
+      if (s.framework !== "TRL") { lines.push(`# This stage is set to run on ${s.framework}. Use training-plan.json with ${s.framework}'s own launcher; no TRL code is generated for it.`, ""); return; }
       const wrap = () => { const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); };
       if (s.method === "soup") {
         const ms = s.soup.models.map(x => x.fromStage ? py(x.id) : `rlc_model(${py(x.id)})`);
@@ -683,12 +683,12 @@ def spin_pairs(model_id, demos, max_new_tokens):
         lines.push(`trainer_${n}.train()`, `trainer_${n}.save_model(args_${n}.output_dir)`);
         wrap(); return;
       }
-      if (!CLASS[s.method]) { lines.push(`# ${s.name} is not a TRL trainer. Use OpenRLHF or veRL with recipe.json.`, ""); return; }
+      if (!CLASS[s.method]) { lines.push(`# ${s.name} is not a TRL trainer. Use OpenRLHF or veRL with training-plan.json.`, ""); return; }
       const [Cfg, Tr] = CLASS[s.method];
       const ds = s.data.dataset ? py(s.data.dataset) : '"YOUR_DATASET"';
       if (!s.data.dataset && s.data.generated) lines.push(`# The data for this stage is produced by '${s.data.generated}' on the canvas. Save it to disk and point load_dataset at it.`);
       if (s.verl_filter_groups) lines.push(`# Dynamic sampling (drop same-reward groups) is set on the canvas, but TRL's GRPO has no such option, so it is left out here.`,
-        `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see recipe.json).`);
+        `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see training-plan.json).`);
       if (s.method === "spin") { spinStage(lines, s, i, ds); const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); return; }
       lines.push(`train_dataset_${i + 1} = rlc_data(rlc_load(${ds}${s.data.prompt_builder ? ", " + py(s.data.prompt_builder) : ""}))`);
       if (s.data.ric) lines.push(`train_dataset_${i + 1} = rlc_ric(train_dataset_${i + 1}, [${xf[i].ric.names.join(", ")}], ${py(s.data.ric.names)}, decimals=${py(s.data.ric.decimals)})  # Rewards-in-Context: scores written into each prompt`);

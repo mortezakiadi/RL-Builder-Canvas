@@ -25,7 +25,7 @@ This is the **RL Builder** (github.com/mortezakiadi/RL-Builder-Canvas): only the
 - **Pipeline coverage strip** above the canvas: which stages (data, models, reward, trainer, rollouts, evaluation, ablation, framework, deploy) the design has, with a score.
 - **12 prefabricated scenarios.** Each one can be watched as a narrated demo that builds itself, built step by step, or dropped as a whole wired pipeline in one move (the *Patterns* palette).
 - **Which method?** Four questions about your feedback data, online budget, compute and task, and it recommends a scenario with the reason.
-- **Export recipe.** A TRL starting script with one block per training stage, a framework-neutral `recipe.json`, and the design file.
+- **Export code.** A TRL starting script with one block per training stage, a framework-neutral `training-plan.json`, and the design file.
 - **Trainer boxes.** A training job holds several models at once, so trainers that load more than one (PPO, GRPO, RLOO, REINFORCE++, Online DPO, DPO, IPO, KTO, SPIN) are boxes. Click ▸ on the trainer to open it: each row is one model with its role (trainable, 🔒 frozen, ⟳ synced), and dotted lines show how they relate ("frozen copy at the start", "weights copied after each update"). Every slot comes ready-made and can be swapped: pick another option in the Properties panel, drop a part from the palette onto its row, or wire a part into the trainer's matching input from outside. The reference slot of DPO, IPO and KTO can be a frozen copy, precomputed log-probs, another checkpoint, or a refreshed reference (TR-DPO); each exports to the matching TRL setting.
 - **Layout with forks, merges and loops.** Auto-layout (and every pattern drop) arranges parts left to right by data flow. Several inputs to one part fan in from a column on its left; one output used twice fans out. A line that returns to an earlier part, such as iterative DPO sampling again from the model it just trained, is drawn as a loop underneath. Add-ons (framework, GPUs, seeds) hang in a row under the part they plug into. Separate pipelines are stacked.
 - **Difficulty belongs to a prompt and a model together.** The Difficulty Filter takes the prompts, the model, and the check that decides whether an answer is right, and keeps prompts that model solves only sometimes. Inside the GRPO box, a second option drops same-reward groups during training (dynamic sampling, from DAPO). veRL's DAPO recipe supports it as filter_groups; TRL's GRPO does not, so Validate warns and the TRL export leaves it out with a note.
@@ -44,6 +44,28 @@ This is the **RL Builder** (github.com/mortezakiadi/RL-Builder-Canvas): only the
 | Scenarios | Hyperparameters | Which method? |
 |---|---|---|
 | ![](docs/img/scenarios.png) | ![](docs/img/hyperparameters.png) | ![](docs/img/method-picker.png) |
+
+## Recipes and patterns
+
+- **A pattern** solves one technical problem and keeps working when the data or the domain changes, for example "SFT, then DPO". Most ready-made pipelines are patterns.
+- **A recipe** combines patterns into one complete solution for a use case. It fixes the real choices (model, data, reward, deployment, the score that counts as done) and links to a public solution that shows it working.
+- Both are in the palette (the **Recipes** and **Patterns** sections) and in **Scenarios & demos**. Dropping one puts the whole pipeline on the canvas.
+- To open one directly, start the RL Builder and add `?scenario=<id>` to its address, for example `http://127.0.0.1:8765/?scenario=ptrl_grpo_quiz`.
+
+Recipes:
+
+| Recipe | id | Implements | Public solution |
+|---|---|---|---|
+| Post-Training-with-RL: GRPO with the quiz-item reward | `ptrl_grpo_quiz` | - | [Post-Training-with-RL](https://github.com/mortezakiadi/Post-Training-with-RL). Real run on EKS: the judged score of the quiz items went from 0.36 to 0.64. |
+| Agentic RL: train an on-call agent to find the cause of an incident | `agentic_incident_rca` | [Design 01: Sandboxing and secure execution](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing), [Design 08: Long-horizon reasoning](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-long-horizon) | [RL-Gym-Harbor](https://github.com/mortezakiadi/RL-Gym-Harbor). Real run on EKS: Qwen2.5-7B named the right service in 48% of held-out tries instead of 20% after 16 GRPO steps. |
+
+Patterns that implement a public design:
+
+| Pattern | id | Implements |
+|---|---|---|
+| Sandboxed agent tries: one isolated sandbox per try | `sandboxed_agent_tries` | [Design 01: Sandboxing and secure execution](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing) |
+| RL at scale: a separate rollout engine and weight sync | `rl_at_scale` | [Design 07: Scaling RL](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-scaling-rl) |
+| Long-horizon agent: credit for each turn, not only the end | `long_horizon_credit` | [Design 08: Long-horizon reasoning](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-long-horizon), [Design 01: Sandboxing and secure execution](https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing) |
 
 ## Run it
 
@@ -82,7 +104,7 @@ To run on a GPU machine instead, copy the exported script there and set the same
 |---|---|
 | `index.html`, `host/host.js`, `host/host.css` | The page around the canvas: top bar, coverage strip, scenarios, demo player, method picker, save/open, export. |
 | `host/assistant.js` | Suggest, missing, validate, explain, coverage, goal matching and the method picker. Pure functions, also loaded by the tests. |
-| `host/recipe.js` | Export to recipe JSON and a TRL script (with trial-run switches and a metrics callback). |
+| `host/recipe.js` | Export to a training plan (training-plan.json) and a TRL script (with trial-run switches and a metrics callback). |
 | `host/infra.js` | Builds the Kubernetes (EKS) architecture and manifests from a design. |
 | `host/chat.js`, `host/chat_system.md` | The tutor chat: catalog and canvas snapshot sent to the model, reply rendering, the tutor's instructions. |
 | `host/infra-diagram.js` | Draws the Kubernetes architecture with official icons. |

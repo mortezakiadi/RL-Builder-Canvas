@@ -218,7 +218,7 @@
       <p><b>Watch these curves when you run it:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
       ${warn.length ? `<p><b>Validate found ${warn.length} warning${warn.length > 1 ? "s" : ""} to look at:</b></p><ul>${warn.map(w => `<li>${esc(w.message)}</li>`).join("")}</ul>` : "<p>Validate finds no errors or warnings.</p>"}
-      </div><div class="sc-actions"><button class="primary" id="wrap-export">Export the recipe</button><button id="wrap-close">Keep editing</button></div>`);
+      </div><div class="sc-actions"><button class="primary" id="wrap-export">Export the code</button><button id="wrap-close">Keep editing</button></div>`);
     $("wrap-export").onclick = () => { closeModal(); openExport(); };
     $("wrap-close").onclick = closeModal;
   }
@@ -417,10 +417,10 @@
     const script = RLRecipe.trlScript(recipe);
     const val = RLAssistant.validate(graph, cat);
     const errs = val.issues.filter(i => i.severity === "error");
-    const files = { "train_trl.py": script, "recipe.json": JSON.stringify(recipe, null, 2), "design.json": JSON.stringify({ ...graph, results }, null, 2) };
+    const files = { "train_trl.py": script, "training-plan.json": JSON.stringify(recipe, null, 2), "design.json": JSON.stringify({ ...graph, results }, null, 2) };
     let tab = "train_trl.py";
     const render = () => {
-      modal("Export recipe", `${errs.length ? `<p class="warnline">Validate still reports ${errs.length} error${errs.length > 1 ? "s" : ""}. The export below is incomplete until they are fixed.</p>` : ""}
+      modal("Export code", `${errs.length ? `<p class="warnline">Validate still reports ${errs.length} error${errs.length > 1 ? "s" : ""}. The export below is incomplete until they are fixed.</p>` : ""}
         ${recipe.stages.length ? "" : '<p class="warnline">No trainer on the canvas, so the script has no training stage.</p>'}
         <div class="tabs">${Object.keys(files).map(f => `<button class="${f === tab ? "on" : ""}" data-tab="${f}">${f}</button>`).join("")}</div>
         <pre class="code hl">${RLHighlight.html(files[tab], tab)}</pre>
@@ -683,7 +683,7 @@
   }
   function downloadKit(m) {
     const recipe = RLRecipe.build(graph, cat);
-    const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "recipe.json": JSON.stringify(recipe, null, 2) };
+    const all = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "training-plan.json": JSON.stringify(recipe, null, 2) };
     const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(all)); a.download = (graph.name || "pipeline").replace(/[^\w.-]+/g, "-") + "-eks.zip"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -889,7 +889,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=77";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=79";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1102,7 +1102,15 @@
   $("ch-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ch-form").requestSubmit(); } });
 
   // ------------------------------------------------------------ welcome / help
+  // A link such as ?scenario=rl_at_scale (from the designs page) opens that recipe or pattern instead of the welcome.
+  const LINKED = new URLSearchParams(location.search).get("scenario");
+  (function openLinked(tries) {
+    if (!LINKED) return;
+    if (scenarios.length && editorReady) { if (scenarios.some(x => x.id === LINKED)) showScenarioDetail(LINKED); return; }
+    if (tries < 100) setTimeout(() => openLinked(tries + 1), 150);
+  })(0);
   function showWelcome() {
+    if (LINKED) return;
     modal("Welcome to the RL Post-Training Canvas", `<div class="detail">
       <p>Build an SFT, RLHF, DPO, GRPO or KTO pipeline by dragging parts from the palettes on the left and wiring them together. A part only connects to parts that can feed it: drag from a port and the valid targets light up green.</p>
       <p>The strip above the canvas shows which pipeline stages you have. Red dashed parts are missing a required input; the red number says how many. <b>What's missing</b>, <b>Validate</b> and <b>Explain my design</b> in the canvas toolbar check the wiring and the hyperparameters.</p>
@@ -1124,7 +1132,7 @@
       <li><b>Pipeline | Infrastructure</b> (next to the design name): Infrastructure draws how this pipeline runs on Amazon EKS Auto Mode, full size in the canvas area: one GPU job per training stage, the S3 bucket, the node pools, vLLM servers, evaluation and serving. Zoom, move boxes, reroute lines, change colours and export it as SVG or PNG.</li>
       <li><b>Deploy:</b> the scripts and manifests that create the cluster, run the pipeline and delete everything again, coloured like an editor, with Download all (zip).</li>
       <li><b>Save / Open:</b> designs are saved as files on your computer (in .rl-canvas/designs in your home folder) when the canvas runs through python3 serve.py, so they open from any address and survive restarts; the browser keeps a copy too.</li>
-      <li><b>Export recipe:</b> a TRL starting script, a framework-neutral recipe, and the design file.</li>
+      <li><b>Export code:</b> a TRL starting script, a framework-neutral training plan (training-plan.json), and the design file.</li>
       <li><b>Delete:</b> click a part or a line to select it, then press Delete or Backspace, or use the red Delete button at the top of the Properties panel. Shift + drag selects several parts. To delete a whole pipeline box, click its title tab (or "Select its box" on any part inside) and press Delete: the box goes with all its parts and lines. Undo brings it back.</li>
       <li><b>Move and zoom:</b> drag empty space or scroll to move around; pinch, or hold Ctrl/⌘ and scroll, to zoom; Fit shows everything.</li>
       <li><b>Undo / Redo:</b> the toolbar buttons, or ⌘Z and ⇧⌘Z (Ctrl+Z and Ctrl+Y).</li>

@@ -192,8 +192,8 @@
       });
       if (s.sweep && recipe.stages.some(o => o !== s && o.model.fromStage && o.model.id === s.output_dir))
         warnings.push(`${s.name}: a later stage starts from this stage's model, but a Pareto Sweep makes one model per weight. Put the sweep on the last trainer.`);
-      if (isRay && s.framework === "OpenRLHF") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your OpenRLHF launch command (see recipe.json).`);
-      if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in recipe.json.`);
+      if (isRay && s.framework === "OpenRLHF") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your OpenRLHF launch command (see training-plan.json).`);
+      if (isRay && s.framework === "veRL") warnings.push(`${s.name}: the RayJob runs a placeholder entrypoint. Replace it with your veRL launch command and the settings in training-plan.json.`);
     });
     if (!recipe.stages.length) warnings.push("There is no trainer on the canvas, so there is no training workload.");
     // Separate pipelines on one canvas: every trainer still becomes a stage, run one after another.
@@ -705,7 +705,7 @@ metadata:
   namespace: ${NS}
 spec:
   entrypoint: >-
-    echo "Replace with the ${s.framework} launch command for ${s.method}; settings are in recipe.json" && exit 1
+    echo "Replace with the ${s.framework} launch command for ${s.method}; settings are in training-plan.json" && exit 1
   shutdownAfterJobFinishes: true
   ttlSecondsAfterFinished: 600
   rayClusterSpec:

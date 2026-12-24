@@ -565,7 +565,7 @@
     const next = [];
     cov.stages.filter(s => s.status === "missing").forEach(s => next.push(`Add the ${s.label} stage: ${s.hint}`));
     cov.stages.filter(s => s.status === "recommended").forEach(s => next.push(`Consider ${s.label}: ${s.hint}`));
-    if (!next.length) next.push("Export the recipe and run the smallest version first (a few hundred prompts) to check the curves before scaling.");
+    if (!next.length) next.push("Export the code and run the smallest version first (a few hundred prompts) to check the curves before scaling.");
     return { summary, strengths, issues, next_steps: next.slice(0, 5) };
   }
   function fixFor(i, v) {

@@ -306,13 +306,18 @@
   // Local offset (relative to a node's top-left) of a port anchor on a given side.
   // Inputs live on left/top; outputs on right/bottom. Anchors are spread along
   // the edge by index so multiple ports don't overlap.
-  function portOffset(count, idx, side) {
-    const alongV = (NODE_H * (idx + 1)) / (count + 1);
+  // A part grows taller when many lines meet its left or right side, so each line gets its own
+  // spot (END_GAP apart) instead of bunching into the standard 54 px. Worked out in each render.
+  const cardHeights = new Map(), END_GAP = 16;
+  function cardH(n) { return (n && cardHeights.get(n.id)) || NODE_H; }
+  function portOffset(count, idx, side, h) {
+    h = h || NODE_H;
+    const alongV = (h * (idx + 1)) / (count + 1);
     const alongH = (NODE_W * (idx + 1)) / (count + 1);
     if (side === "left") return { x: 0, y: alongV };
     if (side === "right") return { x: NODE_W, y: alongV };
     if (side === "top") return { x: alongH, y: 0 };
-    return { x: alongH, y: NODE_H }; // bottom
+    return { x: alongH, y: h }; // bottom
   }
   // `along` (0 to 1) is where on that side the user dropped the line's end; without it the port's own spot is used.
   function portPos(node, portName, side, along) {
@@ -321,8 +326,8 @@
     const list = portList(ct, p.direction);
     const idx = list.findIndex(pp => pp.name === portName);
     const s = side || (p.direction === "in" ? "left" : "right");
-    const off = portOffset(list.length, idx, s);
-    if (typeof along === "number") { if (s === "left" || s === "right") off.y = NODE_H * along; else off.x = NODE_W * along; }
+    const h = cardH(node), off = portOffset(list.length, idx, s, h);
+    if (typeof along === "number") { if (s === "left" || s === "right") off.y = h * along; else off.x = NODE_W * along; }
     return { x: node.x + off.x, y: node.y + off.y, dir: p.direction, side: s };
   }
   function screenToWorld(sx, sy) {
@@ -336,7 +341,12 @@
     vp.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.zoom})`);
     $("zoom-label").textContent = Math.round(v.zoom * 100) + "%";
   }
-  function render() { handlesLayer.innerHTML = ""; chipsLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows(); }
+  function render() {
+    const before = JSON.stringify([...cardHeights]);
+    handlesLayer.innerHTML = ""; chipsLayer.innerHTML = ""; renderGroups(); renderEdges(); renderNodes(); renderCallouts(); renderLegend(); renderHighlightArrows();
+    // A part changed height in this pass: draw once more so the box around it and the lines fit it.
+    if (JSON.stringify([...cardHeights]) !== before && !render.again) { render.again = true; try { render(); } finally { render.again = false; } }
+  }
 
   // ---- "×N Layers" grouping boxes (Raschka-style) ----
   // A group draws a pale rounded box around its member nodes; the box auto-fits
@@ -360,7 +370,7 @@
       const b2 = groupBounds(g2, depth + 1); if (!b2) return;
       xs.push(b2.minX - 4, b2.maxX + 4); ys.push(b2.minY - 16, b2.maxY + 4);
     });
-    members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + NODE_H + boxHeight(n)); });
+    members.forEach(n => { xs.push(n.x, n.x + NODE_W); ys.push(n.y, n.y + cardH(n) + boxHeight(n)); });
     design.edges.forEach(e => {
       if (ids.has(e.source.node) && ids.has(e.target.node)) {
         edgeWaypoints(e).forEach(w => { xs.push(w.x); ys.push(w.y); });
@@ -503,7 +513,7 @@
     calloutsLayer.innerHTML = "";
     (design.callouts || []).forEach(c => {
       const node = nodeById(c.node_id); if (!node) return;
-      const anchor = { x: node.x + NODE_W, y: node.y + NODE_H / 2 };
+      const anchor = { x: node.x + NODE_W, y: node.y + cardH(node) / 2 };
       const boxX = node.x + NODE_W + (c.dx != null ? c.dx : 60);
       const boxY = node.y + (c.dy != null ? c.dy : -10);
       const lines = wrapText(c.text || "Detail…", 26);
@@ -626,13 +636,14 @@
         + (highlight ? (highlight.nodes.has(node.id) ? " hl" : " dimmed") : ""));
       g.setAttribute("transform", `translate(${node.x},${node.y})`);
       const mult = (node.multiplicity && node.multiplicity > 1) ? node.multiplicity : 1;
+      const H = cardH(node);
       if (mult > 1) {
         for (let k = 2; k >= 1; k--) {
-          const s = rect(k * 4, k * 4, NODE_W, NODE_H, "stack");
+          const s = rect(k * 4, k * 4, NODE_W, H, "stack");
           g.appendChild(s);
         }
       }
-      const bodyRect = rect(0, 0, NODE_W, NODE_H, "body");
+      const bodyRect = rect(0, 0, NODE_W, H, "body");
       if (node.color) { bodyRect.style.stroke = node.color; bodyRect.style.strokeWidth = "2"; }
       g.appendChild(bodyRect);
       // icon: colored rounded rect fallback + the real SVG icon on top (Req 18.2/18.4)
@@ -640,7 +651,7 @@
       if (ct.id === "residual_connection") {
         // Residuals are 2-input ADDERS — draw them as a circled ⊕ (Raschka
         // gallery style) so they read as "add the skip back in", not a passthrough.
-        const cx0 = 19, cy0 = NODE_H / 2;
+        const cx0 = 19, cy0 = H / 2;
         const ring = document.createElementNS(svg.namespaceURI, "circle");
         ring.setAttribute("cx", cx0); ring.setAttribute("cy", cy0); ring.setAttribute("r", 11);
         ring.setAttribute("class", "adder-glyph"); ring.setAttribute("fill", color);
@@ -649,14 +660,14 @@
       } else if (diagramLook && !LAYOUT) {
         // Paper style: plain white box with a small colored dot (no icon chip).
         const dot = document.createElementNS(svg.namespaceURI, "circle");
-        dot.setAttribute("cx", 16); dot.setAttribute("cy", NODE_H / 2); dot.setAttribute("r", 5);
+        dot.setAttribute("cx", 16); dot.setAttribute("cy", H / 2); dot.setAttribute("r", 5);
         dot.setAttribute("class", "ndot"); dot.setAttribute("fill", color);
         g.appendChild(dot);
       } else {
-        const ic = rect(8, NODE_H / 2 - 11, 22, 22, "nicon"); ic.setAttribute("rx", 5); ic.setAttribute("fill", LAYOUT ? "#ffffff" : (node.color || color));
+        const ic = rect(8, H / 2 - 11, 22, 22, "nicon"); ic.setAttribute("rx", 5); ic.setAttribute("fill", LAYOUT ? "#ffffff" : (node.color || color));
         g.appendChild(ic);
         const img = document.createElementNS(svg.namespaceURI, "image");
-        img.setAttribute("x", 8); img.setAttribute("y", NODE_H / 2 - 11);
+        img.setAttribute("x", 8); img.setAttribute("y", H / 2 - 11);
         img.setAttribute("width", 22); img.setAttribute("height", 22);
         img.setAttribute("href", `${ICONS}/${ct.id}.svg`);
         img.setAttributeNS("http://www.w3.org/1999/xlink", "href", `${ICONS}/${ct.id}.svg`);
@@ -665,7 +676,7 @@
       // label (honor per-node font size from the properties panel)
       const lbl = node.label || ct.display_name;
       const lblX = (diagramLook && !LAYOUT && ct.id !== "residual_connection") ? 28 : 38;
-      const lblEl = text(lblX, NODE_H / 2 + 4, fit(lbl, 18), "label");
+      const lblEl = text(lblX, H / 2 + 4, fit(lbl, 18), "label");
       if (node.text_style && node.text_style.size) lblEl.style.fontSize = node.text_style.size + "px";
       g.appendChild(lblEl);
       if (mult > 1) {
@@ -681,15 +692,15 @@
         const tg = document.createElementNS(svg.namespaceURI, "g");
         tg.setAttribute("class", "expand-toggle");
         tg.dataset.role = "expand"; tg.dataset.node = node.id;
-        const tb = rect(NODE_W - 48, NODE_H / 2 - 10, 20, 20, "toggle-box"); tb.setAttribute("rx", 5);
+        const tb = rect(NODE_W - 48, H / 2 - 10, 20, 20, "toggle-box"); tb.setAttribute("rx", 5);
         tg.appendChild(tb);
-        tg.appendChild(text(NODE_W - 38, NODE_H / 2 + 4, expanded ? "▾" : "▸", "toggle-tri", "middle"));
+        tg.appendChild(text(NODE_W - 38, H / 2 + 4, expanded ? "▾" : "▸", "toggle-tri", "middle"));
         const tt = document.createElementNS(svg.namespaceURI, "title");
         tt.textContent = expanded ? "Collapse" : "Show what's inside"; tg.appendChild(tt);
         g.appendChild(tg);
         if (node.container.rl) {
           const n = boxRows(node).filter(r => r.active).length;
-          const bt = text(NODE_W - 26, NODE_H - 7, `${n} inside`, "box-count", "middle");
+          const bt = text(NODE_W - 26, H - 7, `${n} inside`, "box-count", "middle");
           bt.dataset.role = "expand"; bt.dataset.node = node.id; g.appendChild(bt);
         }
       }
@@ -700,9 +711,9 @@
         const sides = dir === "in" ? ["left", "top"] : ["right", "bottom"];
         list.forEach((p, i) => {
           sides.forEach(side => {
-            const off = portOffset(list.length, i, side);
+            const off = portOffset(list.length, i, side, H);
             const c = document.createElementNS(svg.namespaceURI, "circle");
-            const span = (side === "left" || side === "right") ? NODE_H / (list.length + 1) : NODE_W / (list.length + 1);
+            const span = (side === "left" || side === "right") ? H / (list.length + 1) : NODE_W / (list.length + 1);
             c.setAttribute("cx", off.x); c.setAttribute("cy", off.y); c.setAttribute("r", Math.max(2.5, Math.min(PORT_R, span / 2.6)));
             const isMissing = dir === "in" && missing.some(m => m.name === p.name);
             c.setAttribute("class", "port " + dir + " side-" + side + (isMissing ? " missing" : ""));
@@ -717,7 +728,7 @@
       if (isContainer && node.container.rl && node.container.expanded) drawBox(g, node);
       else if (isContainer && node.container.expanded) {
         const children = interiorChildren(node);
-        const rowH = 24, top = NODE_H + 8;
+        const rowH = 24, top = H + 8;
         const panelH = children.length * rowH + 16;
         const panel = rect(6, top, NODE_W - 12, panelH, "interior"); panel.setAttribute("rx", 8);
         g.appendChild(panel);
@@ -733,7 +744,7 @@
         });
       }
       const rr = runResults[node.id];
-      if (rr) drawResultPill(g, rr);
+      if (rr) drawResultPill(g, rr, H);
       if (missing.length) {
         const b = document.createElementNS(svg.namespaceURI, "circle");
         b.setAttribute("cx", 2); b.setAttribute("cy", 2); b.setAttribute("r", 9); b.setAttribute("class", "need-badge");
@@ -769,8 +780,8 @@
     });
   }
   const BOX_ROW = 34;
-  function boxTop(node) { return NODE_H + (runResults[node.id] ? 38 : 8); }
-  function boxHeight(node) { return node.container && node.container.rl && node.container.expanded ? boxTop(node) - NODE_H + 22 + boxRows(node).length * BOX_ROW : 0; }
+  function boxTop(node) { return cardH(node) + (runResults[node.id] ? 38 : 8); }
+  function boxHeight(node) { return node.container && node.container.rl && node.container.expanded ? boxTop(node) - cardH(node) + 22 + boxRows(node).length * BOX_ROW : 0; }
   function drawBox(g, node) {
     const NS = svg.namespaceURI, rows = boxRows(node), top = boxTop(node), spec = catalog.containers[node.type_id];
     const panel = rect(0, top, NODE_W, 18 + rows.length * BOX_ROW, "box-panel"); panel.setAttribute("rx", 8); g.appendChild(panel);
@@ -836,8 +847,8 @@
     return pts.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join(" ");
   }
   function fmtNum(v) { if (v == null || !Number.isFinite(v)) return "–"; const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e5) ? v.toExponential(2) : (a < 10 ? v.toFixed(3) : v.toFixed(1)); }
-  function drawResultPill(g, rr) {
-    const y = NODE_H + 12, h = 18;
+  function drawResultPill(g, rr, H) {
+    const y = (H || NODE_H) + 12, h = 18;
     const cls = "result-pill " + (rr.alerts && rr.alerts.length ? "alert" : (rr.status || ""));
     const bg = rect(0, y, NODE_W, h, cls); bg.setAttribute("rx", 6); g.appendChild(bg);
     const dot = document.createElementNS(svg.namespaceURI, "circle");
@@ -910,7 +921,7 @@
     const id = "arrow-" + String(color).replace(/[^a-z0-9]/gi, "_");
     if (!document.getElementById(id)) {
       const m = document.createElementNS(svg.namespaceURI, "marker");
-      [["id", id], ["viewBox", "0 0 10 10"], ["refX", "9"], ["refY", "5"], ["markerWidth", "7"], ["markerHeight", "7"], ["orient", "auto-start-reverse"]].forEach(([k, v]) => m.setAttribute(k, v));
+      [["id", id], ["viewBox", "0 0 10 10"], ["refX", "9"], ["refY", "5"], ["markerWidth", "8"], ["markerHeight", "8"], ["markerUnits", "userSpaceOnUse"], ["orient", "auto-start-reverse"]].forEach(([k, v]) => m.setAttribute(k, v));
       const pth = document.createElementNS(svg.namespaceURI, "path"); pth.setAttribute("d", "M0,0 L10,5 L0,10 z"); pth.style.fill = color;
       m.appendChild(pth); svg.querySelector("defs").appendChild(m);
     }
@@ -959,18 +970,28 @@
       const s = nodeById(e.source.node), t = nodeById(e.target.node); if (!s || !t) return;
       [["source", s, t], ["target", t, s]].forEach(([end, n, other]) => {
         if (e[end].along !== undefined) return;
-        const at = portPos(n, e[end].port, e[end].side);  // lines that would meet at this exact point
-        const k = n.id + "|" + Math.round(at.x) + "," + Math.round(at.y); (bySide[k] = bySide[k] || []).push({ e, end, side: e[end].side, o: other, n, at });
+        const side = e[end].side || (end === "source" ? "right" : "left");
+        const ct = comp(n.type_id) || {}, p = (ct.ports || []).find(pp => pp.name === e[end].port);
+        const order = p ? portList(ct, p.direction).indexOf(p) : 0;
+        const k = n.id + "|" + side; (bySide[k] = bySide[k] || []).push({ e, end, side, o: other, n, order });
       });
     });
+    // Taller parts where a left or right side carries more lines than fit END_GAP apart.
+    const need = new Map();
+    Object.values(bySide).forEach(list => {
+      if (list[0].side !== "left" && list[0].side !== "right") return;
+      const h = Math.max(NODE_H, (list.length + 1) * END_GAP);
+      need.set(list[0].n.id, Math.max(need.get(list[0].n.id) || NODE_H, h));
+    });
+    cardHeights.clear(); need.forEach((h, id) => { if (h > NODE_H) cardHeights.set(id, h); });
+    routePath.boxes = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: nodeH(n) }));
     Object.values(bySide).forEach(list => {
       if (list.length < 2) return;
       const vert = list[0].side === "left" || list[0].side === "right";
-      list.sort((u, v) => (vert ? u.o.y - v.o.y : u.o.x - v.o.x));
-      // 14 px apart, centred on the port's own spot, kept on the side.
-      const len = vert ? NODE_H : NODE_W, base = vert ? (list[0].at.y - list[0].n.y) / len : (list[0].at.x - list[0].n.x) / len;
-      const step = Math.min(14, (len - 8) / list.length) / len;
-      list.forEach((it, i) => { const m = spot.get(it.e) || {}; m[it.end] = Math.min(0.95, Math.max(0.05, base + (i - (list.length - 1) / 2) * step)); spot.set(it.e, m); });
+      // Every line on this side gets its own evenly spaced spot: in the order of the ports they use,
+      // then by where their other end is, so they do not cross.
+      list.sort((u, v) => u.order - v.order || (vert ? u.o.y - v.o.y : u.o.x - v.o.x));
+      list.forEach((it, i) => { const m = spot.get(it.e) || {}; m[it.end] = (i + 1) / (list.length + 1); spot.set(it.e, m); });
     });
     const alongOf = (e, end) => (e[end].along !== undefined ? e[end].along : (spot.get(e) || {})[end]);
     design.edges.forEach(e => {
@@ -1104,6 +1125,8 @@
     SIDE_PAIRS.forEach(pair => { const c = cost(pair); if (c < bc) { bc = c; best = pair; } });
     // An add-on sitting under the part it plugs into rises straight up into it.
     if (e.target.port === "in_addons" && s.y >= t.y + nodeH(t) && cost(["top", "bottom"]) < Infinity) { best = ["top", "bottom"]; bc = cost(best); }
+    // ...and one sitting above it drops straight down into its top.
+    else if (e.target.port === "in_addons" && s.y + nodeH(s) <= t.y && cost(["bottom", "top"]) < Infinity) { best = ["bottom", "top"]; bc = cost(best); }
     if (!best) best = ["right", "left"];
     const cur = autoPick.get(e);
     if (cur && cost(cur) <= bc + 150) best = cur;
@@ -1681,7 +1704,7 @@
 
   // ---- drag a connection's break point to reshape the line yourself ----
   function nearestSide(n, w) {
-    const h = NODE_H, cands = { left: [n.x, n.y + h / 2], right: [n.x + NODE_W, n.y + h / 2], top: [n.x + NODE_W / 2, n.y], bottom: [n.x + NODE_W / 2, n.y + h] };
+    const h = cardH(n), cands = { left: [n.x, n.y + h / 2], right: [n.x + NODE_W, n.y + h / 2], top: [n.x + NODE_W / 2, n.y], bottom: [n.x + NODE_W / 2, n.y + h] };
     let best = "right", bd = Infinity;
     Object.entries(cands).forEach(([k, [x, y]]) => { const d = Math.hypot(w.x - x, w.y - y); if (d < bd) { bd = d; best = k; } });
     return best;
@@ -1693,7 +1716,7 @@
     // The end follows the pointer: it takes the nearest side, and the spot along that side (snapped to 1/20).
     const mv = (ev) => {
       const w = screenToWorld(ev.clientX, ev.clientY), side = nearestSide(n, w);
-      const raw = (side === "left" || side === "right") ? (w.y - n.y) / NODE_H : (w.x - n.x) / NODE_W;
+      const raw = (side === "left" || side === "right") ? (w.y - n.y) / cardH(n) : (w.x - n.x) / NODE_W;
       const along = Math.round(Math.min(0.92, Math.max(0.08, raw)) * 20) / 20;
       if (side !== e[end].side || along !== e[end].along) { e[end].side = side; e[end].along = along; e[end].side_user = true; delete e.waypoints; render(); }
     };
@@ -2386,7 +2409,7 @@
   // Add-ons (framework, project code, GPUs) sit in a row under the part they plug into, with room
   // between them and above them so their lines rise straight into it instead of bunching up.
   const SAT_GAP_X = 70, SAT_GAP_Y = 120;
-  function nodeH(n) { return NODE_H + (runResults[n.id] ? 38 : 0) + boxHeight(n); }
+  function nodeH(n) { return cardH(n) + (runResults[n.id] ? 38 : 0) + boxHeight(n); }
   function isAddonEdge(e) { return e.target.port === "in_addons"; }
   // Lay out the given nodes; returns the height used. (ox, oy) is the top-left corner.
   function layoutNodes(ids, ox, oy) {
@@ -2458,6 +2481,22 @@
       const total = Object.keys(satOf).filter(x => satOf[x] === satOf[s]).length;
       n.x = Math.round(t.x + (k - 1 - (total - 1) / 2) * (NODE_W + SAT_GAP_X)); n.y = Math.round(t.y + nodeH(t) + SAT_GAP_Y);
     });
+    // An add-on that plugs into two parts, one above the other (GPUs shared by the trainer and the
+    // runner), sits in the gap between them, so its lines run up to one and down to the other.
+    const shared = {};
+    Object.keys(satOf).forEach(s => {
+      const ts = [...new Set(edges.filter(e => isAddonEdge(e) && e.source.node === s).map(e => e.target.node))];
+      if (ts.length < 2) return;
+      const nodes = ts.map(nodeById).sort((u, v) => u.y - v.y), up = nodes[0], low = nodes[nodes.length - 1];
+      const gapTop = up.y + nodeH(up), gapBottom = low.y;
+      if (gapBottom - gapTop < NODE_H + 2 * 40) return;   // no room between them: keep it under the first one
+      const key = ts.sort().join(",");
+      (shared[key] = shared[key] || { ids: [], x: nodes.reduce((a, n) => a + n.x, 0) / nodes.length, y: (gapTop + gapBottom - NODE_H) / 2 }).ids.push(s);
+    });
+    Object.values(shared).forEach(g => g.ids.forEach((s, k) => {
+      const n = nodeById(s);
+      n.x = Math.round(g.x + (k - (g.ids.length - 1) / 2) * (NODE_W + SAT_GAP_X)); n.y = Math.round(g.y);
+    }));
     ids.forEach(id => { const n = nodeById(id); if (before[id] !== n.x + "," + n.y) moved.add(id); });
     // Sides that face the flow. Loops and add-ons get their own routing at draw time.
     edges.forEach(e => {

@@ -61,15 +61,18 @@ table.pagewrap,table.pagewrap>*>tr>td{border:0;padding:0;margin:0;font-size:inhe
   }
   const stamp = () => new Date().toLocaleString();
   const intro = (t) => `<p class="intro">${t}</p>`;
+  const sentences = (t, n) => String(t || "").split(/(?<=\.)\s+/).slice(0, n).join(" ");
   const first = (t) => String(t || "").split(/(?<=\.)\s/)[0];
   const andList = (xs) => xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : (xs[0] || "");
   function page(title, sub, body) {
+    let k = 0; body = body.replace(/%%FIG%%/g, () => String(++k));   // in reading order, whatever order they were built in
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>
 <table class="pagewrap"><thead><tr><td><div class="pad"></div></td></tr></thead><tfoot><tr><td><div class="pad"></div></td></tr></tfoot><tbody><tr><td>
 <h1>${esc(title)}</h1><div class="sub">${sub}</div>${body}</td></tr></tbody></table></body></html>`;
   }
   // ------------------------------------------------------------------ logical design
   function logical(o) {
+    FIG = 0;
     const { graph, cat, name, snap } = o;
     const comp = (n) => cat.components[n.type_id] || {};
     const val = (n, p) => { const v = (n.params || {})[p.key]; return v === undefined ? p.default : v; };
@@ -108,7 +111,10 @@ ${o.examples ? `<h3>Real result so far</h3><p>${esc(realLine(o.examples))}</p>` 
     const roleWord = { trainable: "trained", frozen: "frozen", synced: "receives new weights", noweights: "code or data" };
     const subs = nodes.filter(n => (cat.containers || {})[n.type_id] && (cat.containers[n.type_id].children || []).length).map(n => {
       const spec = cat.containers[n.type_id];
-      return `<h3>${esc(label(n))}</h3>${intro(`${esc(label(n))} is made of the modules below. ${esc(spec.title ? spec.title.replace(/:$/, "") + "." : "")}`)}` + table(["Module", "Kind", "What it does"],
+      const byKind = {}; spec.children.forEach(ch => { const k = roleWord[ch.role] || ch.role || "other"; (byKind[k] = byKind[k] || []).push(ch); });
+      const pic = columnsSvg(Object.entries(byKind).map(([k, list]) => ({ title: k, items: list.map(ch => ({ t: (cat.components[ch.type_id] || {}).display_name || ch.ref, sub: first(ch.why) })) })), { colW: 200 });
+      const counts = Object.entries(byKind).map(([k, l]) => `${l.length} ${k === "code or data" ? "with no model weights" : k}`);
+      return `<h3>${esc(label(n))}</h3>${intro(`${esc(sentences(comp(n).description, 2))} ${spec.title ? esc(spec.title.replace(/:$/, "")) + "." : ""} It is made of ${spec.children.length} modules: ${esc(andList(counts))}. The picture sorts the modules by kind, and the table says what each one does.`)}${figure(pic, `The modules of ${esc(label(n))}, by kind.`)}` + table(["Module", "Kind", "What it does"],
         spec.children.map(ch => [esc((cat.components[ch.type_id] || {}).display_name || ch.ref), esc(roleWord[ch.role] || ch.role || ""), esc(ch.why || "")]));
     }).join("");
 
@@ -120,39 +126,95 @@ ${o.examples ? `<h3>Real result so far</h3><p>${esc(realLine(o.examples))}</p>` 
     // ---- worked examples with real data
     const examples = examplesHtml(o, nodes, label, comp);
 
-    const formula = agentic ? `${H("How one agent run is scored")}${intro("An agent run has many turns. In each turn the model inside the agent calls a tool, reads the answer and decides again. Training needs one number per run, so the reward components below turn all the turns of one run into a single score. GRPO then compares the scores of the runs of the same task.")}
+    const formula = agentic ? `%%SCORE_H%%${intro("An agent run has many turns. In each turn the model inside the agent calls a tool, reads the answer and decides again. Training needs one number per run, so the reward components below turn all the turns of one run into a single score. GRPO then compares the scores of the runs of the same task.")}
 <div class="formula"><b>Per turn t:</b> step points s<sub>t</sub> from the Step Scorer, and shaping f<sub>t</sub> = per-call cost + invalid-call penalty + γ·Φ(after) − Φ(before) from Reward Shaping.<br>
 <b>Per objective:</b> G = x<sub>1</sub> + γ·x<sub>2</sub> + γ²·x<sub>3</sub> + …, the discounted sum the Trajectory Reward uses.<br>
 <b>One score per run:</b> R = w<sub>success</sub>·outcome + w<sub>steps</sub>·G<sub>steps</sub> + w<sub>shaping</sub>·G<sub>shaping</sub> − w<sub>rules</sub>·penalty·(rules broken, counted by the judge model).<br>
 <b>GRPO:</b> advantage = (R − mean R of the runs of the same task) ÷ their standard deviation. Only the tokens the model wrote are trained.</div>` : "";
 
     const issues = v.issues.filter(i => i.severity !== "info");
+    const usedStages = stages.map(st => ({ st, list: inStage(st.id) })).filter(x => x.list.length);
+    // pictures
+    const settingLine = (n) => (comp(n).params || []).slice(0, 2).map(p => `${p.label || p.key}: ${JSON.stringify(val(n, p))}`).join(" · ");
+    const compPic = columnsSvg(usedStages.map(x => ({ title: x.st.label, items: x.list.map(n => ({ t: label(n), sub: settingLine(n) })) })), { arrows: true, colW: 160 });
+    const kinds = [...new Set(conns.map(c => c[3]))];
+    const connPic = columnsSvg(kinds.map(k => ({ title: k || "other", items: edges.filter((e, i) => conns[i][3] === k).map(e => ({ t: label(byId[e.target.node]), sub: "from " + label(byId[e.source.node]) })) })), { colW: 165 });
+    const scorePic = agentic ? columnsSvg([
+      { title: "Each turn", items: [{ t: "Step points s(t)", sub: "Step Scorer: was this tool call useful, valid and in the right order?" }, { t: "Shaping f(t)", sub: "Reward Shaping: cost per call, penalty for an invalid call, progress bonus" }] },
+      { title: "Each objective", items: [{ t: "G steps", sub: "discounted sum of the step points over the run" }, { t: "G shaping", sub: "discounted sum of the shaping terms" }, { t: "Outcome", sub: "the grader's score for the finished try" }, { t: "Rules broken", sub: "counted by the judge model" }] },
+      { title: "One score per run", items: [{ t: "R", sub: "weighted sum of the objectives, minus the rule penalty" }] },
+      { title: "GRPO", items: [{ t: "Advantage", sub: "R compared with the other runs of the same task" }] }], { arrows: true, colW: 175 }) : "";
+    // longer explanations before the tables
+    const stageText = usedStages.map(x => `<p><b>${esc(x.st.label)}.</b> ${esc(x.st.hint || "")} ${x.list.map(n => `<b>${esc(label(n))}</b>: ${esc(sentences(comp(n).description, 2))}`).join(" ")}</p>`).join("");
+    const kindCount = kinds.map(k => `${conns.filter(c => c[3] === k).length} carry ${esc(k || "other data")}`);
     const body = `<h2>Summary for the architect</h2>${summary}
-${H("Architecture diagram")}${intro("Each box is one component and each arrow is one connection. An arrow points the way data moves, for example from the task set into the trainer.")}<div class="fig">${snap || ""}<div class="cap">Figure ${sec}. ${nodes.length} components and ${edges.length} connections.</div></div>
-${H("Stages")}${intro("The work happens in stages, and every component belongs to one of them. The picture shows the stages in the order the work flows, with the components of each stage under it. The table says what each stage is for.")}<div class="fig">${stagePic}<div class="cap">Figure ${sec}. The stages of this architecture and their components.</div></div>${table(["Stage", "What happens in it", "Components"], stageRows)}
-${H("Components and their settings")}${intro("Each row is one component. <b>Stage</b> is the stage it belongs to. <b>Settings</b> are its configured values; a value nobody changed shows its default. <b>What it does</b> describes the component.")}${table(["Component", "Stage", "Settings", "What it does"], compRows)}
-${subs ? `<h3>Components made of modules</h3>${intro("Some components are made of smaller modules. <b>Kind</b> says what each module is: <i>trained</i> has weights that training changes, <i>frozen</i> has weights that never change, <i>receives new weights</i> is a copy updated after each training step, and <i>code or data</i> has no model weights.")}${subs}` : ""}
-${H("Connections")}${intro("Each row is one arrow in the diagram: the component that sends, the component that receives, and the kind of data that moves between them, such as a dataset, a model or a reward.")}${table(["#", "From", "To", "Carries"], conns)}
-${formula}
+${H("Architecture diagram")}${intro("The diagram shows every component as a box and every connection as an arrow. An arrow points the way data moves, for example from the task set into the trainer. A box marked with a number of modules is made of smaller modules, which section 3 lists.")}${figure(snap, `The architecture: ${nodes.length} components and ${edges.length} connections.`)}
+${H("Stages")}${intro("The work happens in stages, and every component belongs to one of them. Data comes first, then the models, then the reward that scores the model's work, then the trainer that changes the model, and last the evaluation that measures the result. The picture shows the stages in that order with the components of each one, and the table says what each stage is for.")}${figure(stagePic, "The stages of this architecture, in the order the work flows, with their components.")}${table(["Stage", "What happens in it", "Components"], stageRows)}
+${H("Components and their settings")}<p class="intro">This section describes every component, stage by stage, and then lists its settings. A setting nobody changed shows its default.</p>${stageText}${figure(compPic, "Every component under its stage, with its first two settings.")}${table(["Component", "Stage", "Settings", "What it does"], compRows)}
+${subs ? `<h3>Components made of modules</h3>${intro("Some components are made of smaller modules. A module is <i>trained</i> when training changes its weights, <i>frozen</i> when its weights never change, <i>receives new weights</i> when it is a copy updated after each training step, and <i>code or data</i> when it has no model weights at all.")}${subs}` : ""}
+${H("Connections")}${intro(`Each arrow in the diagram moves one kind of data from one component to another. Of the ${edges.length} arrows, ${andList(kindCount)}. The picture groups the arrows by what they carry, so you can see at once where, for example, every reward ends up. The table lists every arrow with its number.`)}${figure(connPic, "The connections grouped by what they carry: each box is the receiving component, with the sender under it.")}${table(["#", "From", "To", "Carries"], conns)}
+${formula ? formula.replace("%%SCORE_H%%", H("How one agent run is scored")).replace("<div class=\"formula\">", figure(scorePic, "How the turns of one run become one score, and how GRPO uses it.") + "<div class=\"formula\">") : ""}
 ${examples ? H("Worked examples with real data") + examples : ""}
-${issues.length ? H("Open points before building") + intro("These points come from checking the design against known rules. An <b>error</b> means it would not work as designed. A <b>warning</b> means it works, but the point needs a decision.") + table(["Severity", "Point"], issues.map(i => [esc(i.severity), esc(i.message)])) : ""}`;
+${issues.length ? H("Open points before building") + intro("These points come from checking the design against known rules. An <b>error</b> means it would not work as designed. A <b>warning</b> means it works, but the point needs a decision before you build it.") + table(["Severity", "Point"], issues.map(i => [esc(i.severity), esc(i.message)])) : ""}`;
     return page(`Logical design: ${name}`, `What the architecture achieves and how its components work together. Generated on ${esc(stamp())}.`, body);
   }
   // One sentence on the real run behind the examples.
   function realLine(x) { const b = x.before; return `Before training, ${x.model} shipped ${b.correct} of ${b.tries} held-out tries correctly (${Math.round(100 * b.correct / b.tries)}%), over ${b.tasks} tasks, and looked the order up first in ${b.looked_up_first} of them. Training is running; the result after training will be added when it finishes.`; }
-  // Stages as columns, left to right, with their components as boxes.
-  function stagesSvg(cols) {
-    if (!cols.length) return "";
-    const W = 150, gap = 14, bh = 30, top = 44, colors = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#ef4444", "#10b981", "#ec4899", "#64748b", "#14b8a6", "#a3a3a3"];
-    const rows = Math.max(...cols.map(c => c.list.length)), H = top + rows * (bh + 8) + 16, Wt = cols.length * (W + gap) - gap;
-    const fit = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
-    const g = cols.map((c, i) => { const x = i * (W + gap), col = colors[i % colors.length];
-      return `<rect x="${x}" y="0" width="${W}" height="${H}" rx="10" fill="${col}" fill-opacity=".08" stroke="${col}"/>
-<rect x="${x}" y="0" width="${W}" height="30" rx="10" fill="${col}"/><text x="${x + W / 2}" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${esc(c.s.label)}</text>
-${i < cols.length - 1 ? `<path d="M${x + W + 2} 15 l${gap - 5} 0" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>` : ""}
-${c.list.map((t, k) => `<rect x="${x + 8}" y="${top + k * (bh + 8)}" width="${W - 16}" height="${bh}" rx="6" fill="#fff" stroke="#cbd5e1"/><text x="${x + W / 2}" y="${top + k * (bh + 8) + 19}" text-anchor="middle" font-size="10.5" fill="#0f172a">${esc(fit(t, 24))}</text>`).join("")}`; }).join("");
-    return `<svg viewBox="-2 -2 ${Wt + 4} ${H + 4}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;font-family:-apple-system,Helvetica,Arial,sans-serif"><defs><marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#334155"/></marker></defs>${g}</svg>`;
+  // ---- pictures that support the tables
+  let FIG = 0;   // figures are numbered through the whole document, whatever section they are in
+  const figure = (pic, cap) => pic ? `<div class="fig">${pic}<div class="cap">Figure %%FIG%%. ${cap}</div></div>` : "";
+  const PALETTE = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#ef4444", "#10b981", "#ec4899", "#64748b", "#14b8a6", "#a3a3a3"];
+  function wrap(t, n, max = 3) { const out = []; let cur = ""; String(t || "").split(/\s+/).forEach(w => { if ((cur + " " + w).trim().length > n) { if (cur) out.push(cur); cur = w; } else cur = (cur + " " + w).trim(); }); if (cur) out.push(cur);
+    if (out.length > max) { out.length = max; out[max - 1] = out[max - 1].replace(/.{0,2}$/, "…"); } return out; }
+  const svgWrap = (w, h, inner) => `<svg viewBox="-2 -2 ${w + 4} ${h + 4}" xmlns="http://www.w3.org/2000/svg" style="width:${Math.round(w * 1.0)}px;max-width:100%;height:auto;max-height:200mm;display:block;margin:0 auto;font-family:-apple-system,Helvetica,Arial,sans-serif"><defs><marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#334155"/></marker></defs>${inner}</svg>`;
+  // Columns with a title each and boxes under it, at most four to a row so the text stays readable;
+  // arrows between the columns when the work flows left to right (a row ends with an arrow down to the next).
+  function columnsSvg(cols, opt = {}) {
+    cols = cols.filter(c => c.items.length); if (!cols.length) return "";
+    const per = opt.perRow || 4, W = opt.colW || 165, gap = opt.arrows ? 24 : 12, top = 40, cpl = Math.floor((W - 20) / 5.6), rowGap = 26;
+    const itemH = (it) => 24 + 12 * (it.sub ? wrap(it.sub, cpl + 4).length : 0);
+    const colH = (c) => top + c.items.reduce((a, it) => a + itemH(it) + 8, 0) + 8;
+    const rows = []; for (let i = 0; i < cols.length; i += per) rows.push(cols.slice(i, i + per));
+    const n = Math.min(per, cols.length), Wt = n * (W + gap) - gap;
+    let y0 = 0, idx = 0;
+    const g = rows.map((row, r) => { const H = Math.max(...row.map(colH));
+      const out = row.map((c, i) => { const x = i * (W + gap), col = c.color || PALETTE[(idx++) % PALETTE.length]; let y = y0 + top;
+        const boxes = c.items.map(it => { const h = itemH(it), subs = it.sub ? wrap(it.sub, cpl + 4) : [];
+          const rr = `<rect x="${x + 8}" y="${y}" width="${W - 16}" height="${h}" rx="6" fill="${it.fill || "#fff"}" stroke="${it.stroke || "#cbd5e1"}"/>
+<text x="${x + 16}" y="${y + 16}" font-size="10.5" font-weight="600" fill="#0f172a">${esc(wrap(it.t, cpl, 1)[0])}</text>
+${subs.map((l, k) => `<text x="${x + 16}" y="${y + 29 + k * 12}" font-size="9" fill="#475569">${esc(l)}</text>`).join("")}`; y += h + 8; return rr; }).join("");
+        const last = i === row.length - 1, more = r < rows.length - 1;
+        const arrow = !opt.arrows ? "" : !last ? `<path d="M${x + W + 2} ${y0 + 14} l${gap - 6} 0" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>`
+          : more ? `<path d="M${x + W / 2} ${y0 + H + 2} l0 ${rowGap - 6}" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>` : "";
+        return `<rect x="${x}" y="${y0}" width="${W}" height="${H}" rx="10" fill="${col}" fill-opacity=".07" stroke="${col}"/>
+<rect x="${x}" y="${y0}" width="${W}" height="28" rx="10" fill="${col}"/><text x="${x + W / 2}" y="${y0 + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">${esc(wrap(c.title, Math.floor(W / 6.6), 1)[0])}</text>${arrow}${boxes}`; }).join("");
+      y0 += H + rowGap; return out; }).join("");
+    return svgWrap(Wt, y0 - rowGap, g);
   }
+  // Rows of boxes joined by arrows: one row per example, read left to right.
+  function flowRowsSvg(rows, heads) {
+    if (!rows.length) return "";
+    const n = Math.max(...rows.map(r => r.length)), W = 168, gap = 26, cpl = 30, top = heads ? 24 : 0;
+    const hOf = (r) => 16 + 12 * Math.max(...r.map(b => wrap(b.t, cpl, 5).length));
+    let y = top; const Wt = n * (W + gap) - gap;
+    const g = (heads ? heads.map((h, i) => `<text x="${i * (W + gap) + W / 2}" y="14" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">${esc(h)}</text>`).join("") : "")
+      + rows.map(r => { const h = hOf(r), out = r.map((b, i) => { const x = i * (W + gap), ls = wrap(b.t, cpl, 5);
+        return `<rect x="${x}" y="${y}" width="${W}" height="${h}" rx="7" fill="${b.fill || "#fff"}" stroke="${b.stroke || "#94a3b8"}"/>${ls.map((l, k) => `<text x="${x + 9}" y="${y + 15 + k * 12}" font-size="9.5" fill="#0f172a"${k === 0 && b.bold ? ' font-weight="700"' : ""}>${esc(l)}</text>`).join("")}
+${i < r.length - 1 ? `<path d="M${x + W + 2} ${y + h / 2} l${gap - 7} 0" stroke="#334155" stroke-width="1.6" marker-end="url(#ah)"/>` : ""}`; }).join(""); y += h + 12; return out; }).join("");
+    return svgWrap(Wt, y, g);
+  }
+  // The three carriers as weight bands, with the example orders placed on the weight line.
+  function carriersSvg(carriers, orders) {
+    const W = 700, x0 = 60, scale = (W - x0 - 20) / 30, y0 = 30, cols = { usps: "#10b981", ups: "#f59e0b", fedex: "#8b5cf6" };
+    const bands = carriers.map((c, i) => { const y = y0 + i * 34;
+      return `<text x="0" y="${y + 17}" font-size="11" font-weight="700" fill="#0f172a">${esc(c.name)}</text><rect x="${x0}" y="${y + 4}" width="${c.max * scale}" height="20" rx="5" fill="${cols[c.name] || "#64748b"}" fill-opacity=".85"/><text x="${x0 + c.max * scale + 6}" y="${y + 18}" font-size="10" fill="#334155">up to ${c.max} kg, $${c.price}</text>`; }).join("");
+    const ya = y0 + carriers.length * 34 + 10;
+    const axis = `<path d="M${x0} ${ya} h${30 * scale}" stroke="#334155"/>` + [0, 5, 10, 15, 20, 25, 30].map(k => `<path d="M${x0 + k * scale} ${ya} v5" stroke="#334155"/><text x="${x0 + k * scale}" y="${ya + 17}" text-anchor="middle" font-size="9.5" fill="#334155">${k} kg</text>`).join("");
+    const marks = orders.map((o, i) => { const x = x0 + o.kg * scale; return `<path d="M${x} ${y0 - 4} V${ya}" stroke="#0f172a" stroke-dasharray="3 3"/><circle cx="${x}" cy="${y0 - 8}" r="4" fill="#0f172a"/><text x="${x}" y="${y0 - 16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">${esc(o.id)} (${o.kg} kg): ${esc(o.best)}</text>`; }).join("");
+    return svgWrap(W, ya + 24, `<g transform="translate(0,14)">${bands}${axis}${marks}</g>`).replace(/viewBox="-2 -2 (\d+) (\d+)"/, (m0, a, b) => `viewBox="-2 -2 ${a} ${+b + 18}"`);
+  }
+  // Stages as columns, left to right, with their components as boxes.
+  function stagesSvg(cols) { return columnsSvg(cols.map((c, i) => ({ title: c.s.label, items: c.list.map(t => ({ t })) })), { arrows: true, colW: 150 }); }
   // Real data: tasks from the task set, real tries from a run, and example rows for data components.
   function examplesHtml(o, nodes, label, comp) {
     let h = "";
@@ -164,11 +226,19 @@ ${c.list.map((t, k) => `<rect x="${x + 8}" y="${top + k * (bh + 8)}" width="${W 
       const useN = (k) => { const p = tp.find(q => q.key === k); const v = p ? ((ts.params || {})[k] ?? p.default) : "?"; return v; };
       const pick = ["usps", "ups", "fedex"].map(c => ids.find(i => truth[i] && truth[i].best_carrier === c)).filter(Boolean);
       h += `<h3>The task set</h3>${intro(`The task set is real data: ${ids.length} shipping tasks over ${orders ? Object.keys(orders).length : "the"} orders in the warehouse, ${split("train")} for training and ${split("eval")} held out to measure the result. Each task gives the agent one instruction. The answer key says which carrier is right, and the agent never sees it. The carriers are usps (up to 5 kg, $5), ups (up to 10 kg, $10) and fedex (up to 30 kg, $20), so the right carrier is the cheapest one whose weight limit fits the order. This design trains on ${useN("train")} of the training tasks and measures on ${useN("held_out")} of the held-out ones. The rows below are three real tasks, one for each carrier.`)}`
+        + figure(carriersSvg([{ name: "usps", max: 5, price: 5 }, { name: "ups", max: 10, price: 10 }, { name: "fedex", max: 30, price: 20 }], pick.map(i => ({ id: truth[i].order_id, kg: truth[i].weight_kg, best: truth[i].best_carrier }))),
+          "The three carriers' weight limits and prices, with the three example orders placed by weight. The right carrier is the cheapest bar that reaches the order.")
         + table(["Task", "Instruction the agent gets", "Order weight", "Right carrier (hidden from the agent)", "Used for"], pick.map(i => [esc(i), esc(instr[i].instruction), `${truth[i].weight_kg} kg`, esc(truth[i].best_carrier), instr[i].split === "eval" ? "held-out test" : "training"]));
     }
     const x = o.examples;
     if (x && x.tries && nodes.some(n => n.type_id === "harbor_runner")) {
       h += `<h3>Real tries from a run</h3>${intro(`These tries come from a real run on ${esc(x.where)}, on ${esc(x.when)}, ${esc(x.stage)}. Each row shows what the agent did with one task, what the warehouse answered, and the score the grader gave. Before training, the agent shipped ${x.before.correct} of ${x.before.tries} held-out tries correctly. It picked a dearer carrier than needed ${x.before.cheaper_missed} times, a carrier refused the package ${x.before.refused} times, and it never looked the order up before shipping. Looking the order up first is what training should teach it.`)}`
+        + figure(flowRowsSvg(x.tries.map(t => [{ t: `${t.task_id}: ${t.instruction} (the order weighs ${t.order.weight_kg} kg)`, bold: true },
+            ...t.calls.map(c => ({ t: `The agent calls ${c.name}(${Object.values(c.arguments).join(", ")})${t.looked_up_first ? "" : " without looking the order up"}` })),
+            ...t.calls.map(c => ({ t: c.result && c.result.error ? "Warehouse: " + c.result.error : `Warehouse: ${c.result.status} with ${c.result.carrier} for $${c.result.cost}` })),
+            { t: `Score ${t.reward}: ${t.reason}`, bold: true, fill: t.reward >= 1 ? "#dcfce7" : t.reward > 0 ? "#fef9c3" : "#fee2e2", stroke: t.reward >= 1 ? "#16a34a" : t.reward > 0 ? "#ca8a04" : "#dc2626" }]),
+            ["The task", "What the agent did", "What the warehouse answered", "What the grader gave"]),
+          "Three real tries, read left to right: the task, the agent's tool call, the warehouse's answer, and the grader's score. Green is right, yellow is shipped at too high a price, red is refused.")
         + table(["Task (weight)", "What the agent did", "What the warehouse answered", "Grader's score and reason"], x.tries.map(t => [`${esc(t.task_id)} (${t.order.weight_kg} kg)`,
           t.calls.map(c => `<code>${esc(c.name)}(${esc(Object.values(c.arguments).join(", "))})</code>`).join("<br>") + (t.looked_up_first ? "" : "<br>no lookup first"),
           t.calls.map(c => esc(c.result && c.result.error ? c.result.error : c.result && c.result.status ? `${c.result.status} with ${c.result.carrier}, $${c.result.cost}` : JSON.stringify(c.result))).join("<br>"),
@@ -176,11 +246,14 @@ ${c.list.map((t, k) => `<rect x="${x + 8}" y="${top + k * (bh + 8)}" width="${W 
     }
     const ex = o.dataExamples || {}, withEx = nodes.filter(n => ex[n.type_id] && ex[n.type_id].out);
     if (withEx.length) h += `<h3>What the data looks like</h3>${intro("Each row is one component with an example of the data it takes in and the data it gives out, so the shape of the data at each step is clear.")}`
+      + figure(flowRowsSvg(withEx.map(n => { const e = ex[n.type_id]; return [{ t: "In: " + String(e.in || "nothing").slice(0, 140) }, { t: label(n), bold: true, fill: "#eff6ff" }, { t: "Out: " + String(e.out).slice(0, 140) }]; }), ["Takes in", "Component", "Gives out"]),
+          "What each component takes in and gives out, with example data.")
       + table(["Component", "Takes in", "Gives out", "Note"], withEx.map(n => { const e = ex[n.type_id]; return [`<b>${esc(label(n))}</b>`, `<code>${esc(String(e.in || "").slice(0, 300))}</code>`, `<code>${esc(String(e.out).slice(0, 400))}</code>`, esc(e.note || "")]; }));
     return h;
   }
   // ------------------------------------------------------------------ physical design
   function physical(o) {
+    FIG = 0;
     const { m, doc, name, snap } = o;
     const groupsOf = (id) => doc.groups.filter(g => (g.node_ids || []).includes(id));
     const nodeById = Object.fromEntries(doc.nodes.map(n => [n.id, n]));
@@ -214,15 +287,32 @@ ${c.list.map((t, k) => `<rect x="${x + 8}" y="${top + k * (bh + 8)}" width="${W 
 ${has("sqs") ? `<h3>How it scales</h3><p>Each agent try is one message on an Amazon SQS queue. KEDA, a cluster add-on, watches the queue and starts one sandbox pod per waiting message, so many tries run side by side and none run when the queue is empty.</p>` : ""}
 <h3>Start, run and stop</h3><p>The deployment kit has three scripts. setup.sh creates the cluster, the bucket, the role and the images. run.sh runs a short trial first, then the full run, and copies the results to your computer. teardown.sh deletes everything except the bucket.${auto === "1" ? " AUTO_TEARDOWN is on, so run.sh calls teardown.sh as soon as the full run ends." : ""}${hours && hours !== "0" ? ` A safety timer in your AWS account runs teardown.sh ${esc(hours)} hours after setup, even when your computer is off.` : ""}</p>
 ${(m.warnings || []).length ? `<h3>Read before deploying</h3><ul>${m.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+    const svc = [...(m.aws || []), ...(m.external || [])];
+    const rel = (id) => (nodeById[id] || {}).relation || "";
+    const say = (x) => `<b>${esc(x.label)}</b>: ${esc(rel(x.id) || x.sub || "")}`;
+    const machineGroups = doc.groups.filter(g => /^g-m-/.test(g.id)), podGroups = doc.groups.filter(g => /^g-pod-/.test(g.id));
+    const poolOf = (g) => doc.groups.find(p => /^g-pool/.test(p.id) && g.node_ids.every(x => p.node_ids.includes(x)));
+    const podsOn = (g) => podGroups.filter(p => p.node_ids.every(x => g.node_ids.includes(x)));
+    const podName = (p) => p.label.replace(/^Pod: /, "");
+    const poolNames = [...new Set(machineGroups.map(g => (poolOf(g) || {}).label || "other"))];
+    // pictures
+    const svcPic = columnsSvg([{ title: "In your AWS account", items: (m.aws || []).map(x => ({ t: x.label, sub: x.sub })) }, { title: "Outside AWS", items: (m.external || []).filter(x => !(m.aws || []).some(y => y.id === x.id)).map(x => ({ t: x.label, sub: x.sub })) }], { colW: 300 });
+    const addonPic = columnsSvg((m.addons || []).map(x => ({ title: x.label, items: [{ t: "What it does", sub: x.sub }] })), { colW: 150 });
+    const machPic = columnsSvg(poolNames.map(pn => ({ title: pn, items: machineGroups.filter(g => ((poolOf(g) || {}).label || "other") === pn).map(g => ({ t: g.label, sub: "runs " + podsOn(g).map(podName).join(", ") })) })), { colW: 260 });
+    const podPic = columnsSvg(podGroups.map(pg => ({ title: podName(pg), items: pg.node_ids.map(id => nodeById[id]).filter(Boolean).map(c => ({ t: c.label, sub: (c.info || [])[0] || "" })) })), { colW: 175 });
+    const cfgKind = (x) => /ServiceAccount/.test(x.sub) ? "Identity" : /ConfigMap|Secret/.test(x.sub) ? "Settings and secrets" : "Limits and rules";
+    const cfgPic = columnsSvg(["Identity", "Settings and secrets", "Limits and rules"].map(k => ({ title: k, items: (m.config || []).filter(x => cfgKind(x) === k).map(x => ({ t: x.label, sub: x.sub })) })), { colW: 220 });
+    const lkinds = [...new Set(doc.legend.map(x => x.kind || "data"))];
+    const linePic = columnsSvg(lkinds.map(k => ({ title: k, items: doc.legend.filter(x => (x.kind || "data") === k).map(x => ({ t: `${x.n}. ${x.fromName} → ${x.toName}`, sub: x.label })) })), { colW: 220 });
     const body = `<h2>Summary for the architect</h2>${summary}
-<h2>1. How it runs on AWS</h2>${intro("The drawing shows the design the way it runs. The outer frame is the AWS Cloud. Inside it is the EKS cluster, then the node pools, then each machine, then the pods on that machine, then the containers in each pod. A line is real traffic between two components, such as a pod reading the bucket, and its number matches a row in section 7.")}<div class="fig">${snap || ""}<div class="cap">Figure 1. AWS Cloud, then the EKS cluster, then node pools, machines, pods and containers. Lines are real traffic; each is numbered in section 7.</div></div>
-<h2>2. AWS and outside services</h2>${intro("These are the services the design uses outside the cluster, in AWS or on the internet. <b>Used for</b> is what the design keeps or does there, and the last column says what that service does for the pods.")}${table(["Service", "Used for", "What it does for the pods"], aws)}
-<h2>3. Cluster add-ons</h2>${intro("An add-on is a program that runs inside the cluster to help the pods, not to do the training itself. For example, one add-on starts machines and another hands out AWS credentials. Each row names one add-on and what it does.")}${table(["Add-on", "What it does"], addons)}
-<h2>4. Node pools and machines</h2>${intro("A node is one machine. A node pool is a rule that says which machine types the cluster may start for a kind of pod, for example GPU machines of one family. Each row is one machine: the pool it comes from, the pods placed on it, and notes on why they are placed there.")}${table(["Node pool", "Machine", "Pods on it", "Notes"], machines)}
-<h2>5. Pods and containers</h2>${intro("Each row is one pod. <b>Containers</b> lists the programs inside it and what each does; an <i>init</i> container runs first and must finish before the others start, and a <i>sidecar</i> runs next to the main program to help it. <b>Pod spec</b> lists the settings that decide how the pod runs: which identity it uses, which settings and secrets it receives, and which image it starts from.")}${table(["Pod", "Containers", "Pod spec"], pods)}
-<h2>6. Namespace rl-canvas: identity, settings and limits</h2>${intro("A namespace is a named group inside the cluster that keeps this design apart from anything else running there. It holds no programs of its own. It holds the objects below: the identity the pods run as, the settings and secrets given to them, the network rules and the GPU limit. <b>Kind</b> is the Kubernetes type of each object.")}${table(["Object", "Kind", "What it does"], cfg)}
-<h2>7. Connections</h2>${intro("Each row is one numbered line in the drawing. <b>From</b> and <b>To</b> are the two ends, and <b>What moves</b> is what passes along the line. <b>Kind</b> groups the lines: <i>data</i> is files or requests, <i>security</i> is permission, <i>control</i> is one component starting or steering another, and <i>config</i> is settings.")}${table(["#", "From", "To", "What moves", "Kind"], lines)}
-<h2>8. Configuration</h2><p>These are the files that set the deployment up. config.env holds the settings the three scripts read, such as the Region and the safety timer. The YAML files are Kubernetes manifests: each describes objects the cluster should create, such as a node pool or a pod, and the cluster makes it so. The kit has ${Object.keys(F).length} files in all; the ones below decide where things run and how they scale.</p>${cfgFiles}`;
+<h2>1. How it runs on AWS</h2>${intro("The diagram shows the design the way it runs. The outer frame is the AWS Cloud. Inside it is the EKS cluster, then the node pools, then each machine, then the pods on that machine, then the containers in each pod. Services that live outside the cluster, such as Amazon S3, sit inside the AWS frame but outside the cluster frame. A line is real traffic between two components, such as a pod reading the bucket, and its number matches a row in section 7.")}${figure(snap, "The AWS Cloud, then the EKS cluster, then node pools, machines, pods and containers. Lines are real traffic; each is numbered in section 7.")}
+<h2>2. AWS and outside services</h2><p class="intro">The cluster runs the programs, but it keeps nothing for long and it holds no permissions of its own. Those jobs belong to services outside the cluster. ${svc.map(say).join(" ")}</p>${figure(svcPic, "The services the design uses, in your AWS account and outside it, with what each one holds.")}${table(["Service", "Used for", "What it does for the pods"], aws)}
+<h2>3. Cluster add-ons</h2><p class="intro">An add-on is a program that runs inside the cluster to help the pods, not to do the training itself. ${(m.addons || []).map(say).join(" ")}</p>${figure(addonPic, "The cluster add-ons and what each one does.")}${table(["Add-on", "What it does"], addons)}
+<h2>4. Node pools and machines</h2><p class="intro">A node is one machine, and a node pool is a rule that says which machine types the cluster may start for a kind of pod. A GPU node pool carries a mark called a taint, so only pods that ask for a GPU are placed on its machines and nothing else wastes them. ${(m.poolList || []).map(pl => `<b>${esc(pl.label)}</b>: ${esc(pl.sub)}, ${esc(pl.taint)}.`).join(" ")} This design uses ${machineGroups.length} ${machineGroups.length === 1 ? "machine" : "machines"}: ${esc(andList(machineGroups.map(g => `${g.label} for ${podsOn(g).map(podName).join(" and ")}`)))}.</p>${figure(machPic, "Each node pool with its machines and the pods placed on them.")}${table(["Node pool", "Machine", "Pods on it", "Notes"], machines)}
+<h2>5. Pods and containers</h2><p class="intro">A pod is one running copy of a program, and it can hold several containers that work together and share the same network and disk. An <i>init</i> container runs first and must finish before the others start. A <i>sidecar</i> runs next to the main program to help it. ${podGroups.map(pg => `<b>${esc(podName(pg))}</b> has ${pg.node_ids.length} ${pg.node_ids.length === 1 ? "container" : "containers"}: ${esc(andList(pg.node_ids.map(id => (nodeById[id] || {}).label).filter(Boolean)))}.`).join(" ")}</p>${figure(podPic, "Each pod with its containers, in the order they start.")}${table(["Pod", "Containers", "Pod spec"], pods)}
+<h2>6. Namespace rl-canvas: identity, settings and limits</h2><p class="intro">A namespace is a named group inside the cluster that keeps this design apart from anything else running there. It holds no programs of its own. It holds objects the pods use: the identity they run as, the settings and secrets given to them, and the limits and network rules that keep them in check. ${(m.config || []).map(say).join(" ")}</p>${figure(cfgPic, "The objects in the namespace, sorted into identity, settings and secrets, and limits and rules.")}${table(["Object", "Kind", "What it does"], cfg)}
+<h2>7. Connections</h2><p class="intro">Each numbered line in the diagram is real traffic. Lines of kind <i>data</i> move files or requests, <i>security</i> lines grant permission, <i>control</i> lines show one component starting or steering another, and <i>config</i> lines carry settings. Of the ${doc.legend.length} lines, ${esc(andList(lkinds.map(k => `${doc.legend.filter(x => (x.kind || "data") === k).length} are ${k}`)))}.</p>${figure(linePic, "The numbered lines grouped by kind, with what moves along each one.")}${table(["#", "From", "To", "What moves", "Kind"], lines)}
+<h2>8. Configuration</h2><p class="intro">These are the files that set the deployment up. config.env holds the settings the three scripts read, such as the Region and the safety timer. The YAML files are Kubernetes manifests: each describes objects the cluster should create, such as a node pool or a pod, and the cluster makes it so. The kit has ${Object.keys(F).length} files in all; the ones below decide where things run and how they scale.</p>${cfgFiles}`;
     return page(`Physical design: ${name}`, `Where every component runs on Amazon EKS and how the components reach each other. Generated on ${esc(stamp())}.`, body);
   }
   return { logical, physical, snapshot: snapshotImage };

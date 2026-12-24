@@ -1041,6 +1041,8 @@
       else if (style.pattern === "dotted") path.style.strokeDasharray = "2 4";
       else if (style.pattern === "solid") path.style.strokeDasharray = "none";
       path.dataset.edge = e.id;
+      // A tagged line is drawn as two short stubs that end in the same numbered circle.
+      if (e.tagged) { drawTagLine(e, a, b, d, path, sel); return; }
       // Wide, invisible hit path so the thin line is easy to click / double-click.
       const hit = document.createElementNS(svg.namespaceURI, "path");
       hit.setAttribute("d", d);
@@ -1101,6 +1103,53 @@
           handlesLayer.appendChild(hc);
         });
       }
+    });
+  }
+  // ---- tagged lines: a line cut into two numbered stubs, to clear busy areas ----
+  // The number is the line's own number when it has one (the Infrastructure view numbers every
+  // line), otherwise its place among the tagged lines. Hovering a circle for one second draws
+  // the whole line; moving away hides it again.
+  const TAG_STUB = 22, TAG_R = 9;
+  function tagNumber(e) {
+    if (/^\d+$/.test(String(e.label || ""))) return String(e.label);
+    return String(design.edges.filter(x => x.tagged).indexOf(e) + 1);
+  }
+  function drawTagLine(e, a, b, d, path, sel) {
+    const NS = svg.namespaceURI, col = path.style.stroke, num = tagNumber(e);
+    const out = { right: [1, 0], left: [-1, 0], top: [0, -1], bottom: [0, 1] };
+    const [sx, sy] = out[a.side] || [1, 0], [tx, ty] = out[b.side] || [-1, 0];
+    const stub = (x1, y1, x2, y2, arrow) => {
+      const l = document.createElementNS(NS, "path");
+      l.setAttribute("d", `M${x1},${y1} L${x2},${y2}`); l.setAttribute("class", "edge tag-stub" + (sel ? " selected" : ""));
+      l.style.stroke = col; l.style.strokeWidth = path.style.strokeWidth || "2"; l.style.strokeDasharray = path.style.strokeDasharray || "none";
+      l.style.markerEnd = arrow ? path.style.markerEnd : "none"; l.dataset.edge = e.id; edgesLayer.appendChild(l);
+      const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", l.getAttribute("d")); hit.setAttribute("class", "edge-hit"); hit.dataset.edge = e.id; edgesLayer.appendChild(hit);
+    };
+    const c1 = { x: a.x + sx * (TAG_STUB + TAG_R), y: a.y + sy * (TAG_STUB + TAG_R) };
+    const c2 = { x: b.x + tx * (TAG_STUB + TAG_R), y: b.y + ty * (TAG_STUB + TAG_R) };
+    stub(a.x, a.y, a.x + sx * TAG_STUB, a.y + sy * TAG_STUB, false);
+    stub(c2.x - tx * TAG_R, c2.y - ty * TAG_R, b.x, b.y, true);
+    let timer = null, shown = null;
+    const hide = () => { clearTimeout(timer); timer = null; if (shown) { shown.remove(); shown = null; } };
+    const reveal = () => {
+      hide();
+      shown = document.createElementNS(NS, "path"); shown.setAttribute("d", d); shown.setAttribute("class", "edge tag-reveal");
+      shown.style.stroke = col; shown.style.strokeWidth = path.style.strokeWidth || "2"; shown.style.markerEnd = path.style.markerEnd;
+      edgesLayer.appendChild(shown);
+      const L = shown.getTotalLength(); shown.style.strokeDasharray = `${L}`; shown.style.strokeDashoffset = `${L}`;
+      shown.getBoundingClientRect();   // start the drawing animation from the source end
+      shown.style.transition = "stroke-dashoffset 0.6s ease-out"; shown.style.strokeDashoffset = "0";
+    };
+    [c1, c2].forEach(c => {
+      const g = document.createElementNS(NS, "g"); g.setAttribute("class", "tag-dot" + (sel ? " selected" : "")); g.dataset.edge = e.id;
+      const ci = document.createElementNS(NS, "circle"); ci.setAttribute("cx", c.x); ci.setAttribute("cy", c.y); ci.setAttribute("r", TAG_R); ci.dataset.edge = e.id;
+      const t = text(c.x, c.y + 3.5, num, "tag-num", "middle"); t.dataset.edge = e.id;
+      const tt = document.createElementNS(NS, "title");
+      tt.textContent = `Line ${num}: ${nodeName(e.source.node)} → ${nodeName(e.target.node)}${e.title ? ". " + e.title : ""}. Hover to see the whole line; select it to show it in full.`;
+      g.appendChild(tt); g.appendChild(ci); g.appendChild(t);
+      g.addEventListener("mouseenter", () => { clearTimeout(timer); timer = setTimeout(reveal, 1000); });
+      g.addEventListener("mouseleave", hide);
+      chipsLayer.appendChild(g);
     });
   }
   // Normalized break points for an edge: an ordered list of {x,y} the line
@@ -1313,7 +1362,7 @@
     // delegated interactions
     nodesLayer.addEventListener("mousedown", onNodeLayerDown);
     chipsLayer.addEventListener("mousedown", (e) => {
-      const b = e.target.closest(".edge-badge"); if (b) { e.stopPropagation(); selectEdge(b.dataset.edge); }
+      const b = e.target.closest(".edge-badge, .tag-dot"); if (b) { e.stopPropagation(); selectEdge(b.dataset.edge); }
     });
     [groupsLayer, chipsLayer].forEach(layer => layer.addEventListener("mousedown", (e) => {
       const gEl = e.target.closest("[data-group]");
@@ -2257,6 +2306,13 @@
   function renderEdgeProps(body, e) {
     if (!e) { body.innerHTML = ""; return; }
     body.innerHTML = ""; e.style = e.style || { ...FLOW_STYLE[e.flow_type || "data"], weight: 2 };
+    {
+      const tb = document.createElement("button"); tb.className = "tb" + (e.tagged ? "" : " primary"); tb.style = "width:100%;margin-bottom:6px";
+      tb.textContent = e.tagged ? "Show as a full line again" : "Tag line (cut it into two numbered ends)";
+      tb.title = "A tagged line shows only a short stub at each end with the same numbered circle. Hover a circle for a second to see the whole line.";
+      tb.onclick = () => { if (e.tagged) delete e.tagged; else e.tagged = true; render(); renderProps(); emitChange(); };
+      body.appendChild(tb);
+    }
     deleteButton(body, "Delete this connection");
     // Flow type — "feedback"/"residual" render as bowed loops (send + receive).
     body.appendChild(fieldSelect("Flow type", ["data", "control", "cached", "residual", "feedback"], e.flow_type || "data", v => {

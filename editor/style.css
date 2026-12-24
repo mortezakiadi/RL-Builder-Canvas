@@ -382,3 +382,10 @@ path.edge.flowing.rev { animation-direction: reverse; }
 
 .hl-label ol.hl-notes { margin: 6px 0 0 18px; } .hl-notes li { margin: 4px 0; } .hl-src { margin-top: 6px; font-size: 11px; opacity: .75; }
 .hl-label { max-width: 480px; }
+
+/* Tagged lines: a numbered circle at each end instead of the whole line. */
+.tag-dot { cursor: pointer; }
+.tag-dot circle { fill: #0b1220; stroke: #ffffff; stroke-width: 1.5; }
+.tag-dot.selected circle { stroke: var(--accent); stroke-width: 2.5; }
+.tag-num { fill: #ffffff; font-size: 10px; font-weight: 700; pointer-events: none; }
+.tag-reveal { fill: none; pointer-events: none; }

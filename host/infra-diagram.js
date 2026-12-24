@@ -725,7 +725,7 @@
       "cm>workloads": ["", "gives the training script to the pod as a file in /app", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
       "secret>workloads": ["", "gives the pod the Hugging Face token as the environment variable HF_TOKEN", "Every pod that uses it would need its own line.", "Hover the Secret or a pod in the diagram; each pod's Pod spec.", true],
       "pvc>workloads": ["", "gives the pod the bucket name, the Region and your settings as environment variables", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
-      "s3>workloads": ["every pod of the run", "keeps everything that must outlive a pod: each pod copies its inputs from S3 and its results back", "The copies each design needs are drawn as numbered lines; this general link to every pod is not.", "The numbered S3 lines, and the scratch folder in each pod's manifest."],
+      // S3 is not listed: every copy between S3 and a pod is drawn as its own numbered line.
     };
     const hidden = [];
     (m.infraLinks || []).forEach(l => {

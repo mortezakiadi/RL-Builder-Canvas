@@ -1,0 +1,107 @@
+{
+ "when": "2026-12-24",
+ "model": "Qwen/Qwen2.5-1.5B-Instruct",
+ "stage": "before training",
+ "where": "Amazon EKS Auto Mode, us-west-2, one vLLM server on an L40S GPU, one sandbox pod per try",
+ "before": {
+  "tries": 160,
+  "tasks": 40,
+  "correct": 56,
+  "cheaper_missed": 54,
+  "refused": 48,
+  "never_shipped": 2,
+  "looked_up_first": 0
+ },
+ "tries": [
+  {
+   "task_id": "ship-O-0001",
+   "trial": 0,
+   "instruction": "Ship order O-0001 with the cheapest carrier that can carry it.",
+   "order": {
+    "weight_kg": 3,
+    "status": "pending",
+    "carrier": null
+   },
+   "order_id": "O-0001",
+   "calls": [
+    {
+     "name": "ship",
+     "arguments": {
+      "order_id": "O-0001",
+      "carrier": "fedex"
+     },
+     "result": {
+      "order_id": "O-0001",
+      "status": "shipped",
+      "carrier": "fedex",
+      "cost": 20
+     }
+    }
+   ],
+   "final_text": "The order for O-0001 has been shipped using FedEx at a cost of $20. The delivery should start soon. The shipping process started on [date].",
+   "turns": 2,
+   "reward": 0.4,
+   "reason": "shipped with fedex, but usps was cheaper for 3kg",
+   "looked_up_first": false
+  },
+  {
+   "task_id": "ship-O-0001",
+   "trial": 2,
+   "instruction": "Ship order O-0001 with the cheapest carrier that can carry it.",
+   "order": {
+    "weight_kg": 3,
+    "status": "pending",
+    "carrier": null
+   },
+   "order_id": "O-0001",
+   "calls": [
+    {
+     "name": "ship",
+     "arguments": {
+      "order_id": "O-0001",
+      "carrier": "usps"
+     },
+     "result": {
+      "order_id": "O-0001",
+      "status": "shipped",
+      "carrier": "usps",
+      "cost": 5
+     }
+    }
+   ],
+   "final_text": "The order O-0001 has been shipped using USPS at a cost of $5. The shipment details include:\n\n- Order ID: O-0001\n- Status: Shipped\n- Carrier: USPS\n- Cost: $5",
+   "turns": 2,
+   "reward": 1,
+   "reason": "shipped with the cheapest valid carrier (usps)",
+   "looked_up_first": false
+  },
+  {
+   "task_id": "ship-O-0002",
+   "trial": 0,
+   "instruction": "Ship order O-0002 with the cheapest carrier that can carry it.",
+   "order": {
+    "weight_kg": 27,
+    "status": "pending",
+    "carrier": null
+   },
+   "order_id": "O-0002",
+   "calls": [
+    {
+     "name": "ship",
+     "arguments": {
+      "order_id": "O-0002",
+      "carrier": "ups"
+     },
+     "result": {
+      "error": "ups refuses: 27kg is over its 10kg limit. Shipping window lost."
+     }
+    }
+   ],
+   "final_text": "The UPS carrier refused because the order exceeds its maximum allowable weight of 10 kg. Therefore, the shipping options available to you are USPS and FedEx. Which carrier would you like to proceed wi",
+   "turns": 2,
+   "reward": 0,
+   "reason": "a carrier refused the package and the window was lost",
+   "looked_up_first": false
+  }
+ ]
+}

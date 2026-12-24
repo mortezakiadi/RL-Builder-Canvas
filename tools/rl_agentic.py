@@ -222,7 +222,7 @@ rs.SCENARIOS.append({
     "family": "grpo", "policy": "online", "signal": "gym grader + step scores + rules", "cost": 3,
     "no_extras": True,
     "keywords": ["agentic", "agentic rl", "agent", "gym", "harbor", "mcp", "tools", "multi-turn", "multi turn", "sandbox", "trajectory", "reward shaping", "constitution", "cai for agents"],
-    "when": "Your model must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse lab: look up the order, then ship with the cheapest carrier that can carry it.",
+    "when": "Your agent must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse project: look up the order, then ship with the cheapest carrier that can carry it.",
     "watch": "Success rate on held-out tasks, tool calls per run, rule violations, and whether all tries in a group get the same score (then there is nothing to learn).",
     "ablate": "Outcome only vs outcome + step scores; with and without shaping; rule penalty 0.5 vs capping the score; tries per task 4 vs 8.",
     "steps": [

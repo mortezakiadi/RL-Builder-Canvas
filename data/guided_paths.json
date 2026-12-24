@@ -3581,7 +3581,7 @@
    "constitution",
    "cai for agents"
   ],
-  "summary": "Your model must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse lab: look up the order, then ship with the cheapest carrier that can carry it.",
+  "summary": "Your agent must act in several steps with tools, and a grader can score the finished try. This rebuilds the RL-Gym-Harbor shipping-warehouse project: look up the order, then ship with the cheapest carrier that can carry it.",
   "scenario": true,
   "steps": [
    {

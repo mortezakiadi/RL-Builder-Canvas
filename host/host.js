@@ -1119,17 +1119,20 @@
       const fit = (sc) => { const c = comps[sc.pattern]; if (!c) return 0; const t = new Set(c.nodes.map(x => x.type_id)); const both = [...t].filter(x => mine.has(x)).length; return both / new Set([...t, ...mine]).size; };
       const best = scenarios.map(sc => [sc, fit(sc)]).sort((a, b) => b[1] - a[1])[0];
       if (best && best[1] >= 0.8) scenario = best[0]; } catch (e) {}
+    const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [achAll, dataExamples, examples] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json")]);
+    const extra = { scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();
       await waitUntil(() => infraReady, 10000); await pause(1500);
       const m = RLInfra.build(graph, cat, settingsFor(name));
       const doc = RLInfraDiagram.toCanvas(m, infraLayouts()[name]);
-      html = RLDocs.physical({ m, doc, name, app: appName, scenario, snap: await RLDocs.snapshot(infraFrame.contentWindow) });
+      html = RLDocs.physical({ m, doc, name, app: appName, ...extra, snap: await RLDocs.snapshot(infraFrame.contentWindow) });
     } else {
       if (infraOn) setView("pipeline");
       await pause(600);
-      html = RLDocs.logical({ graph, cat, A: RLAssistant, name, app: appName, scenario, snap: await RLDocs.snapshot(frame.contentWindow) });
+      html = RLDocs.logical({ graph, cat, A: RLAssistant, name, app: appName, ...extra, snap: await RLDocs.snapshot(frame.contentWindow) });
     }
     if (was !== infraOn) { if (was) showInfra(); else setView("pipeline"); }
     return html;

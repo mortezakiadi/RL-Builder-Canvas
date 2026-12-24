@@ -1129,19 +1129,54 @@
       : design.nodes.filter(o => (o.uses || []).some(u => u.to === node.id)).map(o => [o, node, o.uses.find(u => u.to === node.id).how]);
     if (!pairs.length) return;
     const NS = svg.namespaceURI, layer = document.createElementNS(NS, "g"); layer.id = "assoc-layer"; vp.appendChild(layer);
-    const mid = (n) => ({ x: n.x + NODE_W / 2, y: n.y + cardH(n) / 2 });
-    pairs.forEach(([pod, obj, how]) => {
-      const a = mid(pod), b = mid(obj);
-      // Leave and enter on the sides that face each other.
-      const horiz = Math.abs(a.x - b.x) > Math.abs(a.y - b.y);
-      const s0 = horiz ? { x: a.x + Math.sign(b.x - a.x) * NODE_W / 2, y: a.y, side: b.x > a.x ? "right" : "left" } : { x: a.x, y: a.y + Math.sign(b.y - a.y) * cardH(pod) / 2, side: b.y > a.y ? "bottom" : "top" };
-      const t0 = horiz ? { x: b.x - Math.sign(b.x - a.x) * NODE_W / 2, y: b.y, side: b.x > a.x ? "left" : "right" } : { x: b.x, y: b.y - Math.sign(b.y - a.y) * cardH(obj) / 2, side: b.y > a.y ? "top" : "bottom" };
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("d", horiz ? `M${s0.x},${s0.y} H${(s0.x + t0.x) / 2} V${t0.y} H${t0.x}` : `M${s0.x},${s0.y} V${(s0.y + t0.y) / 2} H${t0.x} V${t0.y}`);
-      path.setAttribute("class", "assoc-line"); layer.appendChild(path);
-      const L = path.getTotalLength(), at = path.getPointAtLength(L / 2), w = how.length * 5.6 + 14;
-      const bg = rect(at.x - w / 2, at.y - 9, w, 18, "assoc-pill"); bg.setAttribute("rx", 9); layer.appendChild(bg);
-      layer.appendChild(text(at.x, at.y + 4, how, "assoc-txt", "middle"));
+    const box = (n) => ({ x: n.x, y: n.y, w: NODE_W, h: cardH(n) });
+    const all = design.nodes.map(box);
+    // The lines already drawn, as straight segments, so a hover line can avoid crossing them.
+    const segs = [];
+    edgesLayer.querySelectorAll("path.edge").forEach(pth => {
+      const nums = (pth.getAttribute("d") || "").match(/-?\d+(\.\d+)?/g) || [];
+      for (let k = 0; k + 3 < nums.length; k += 2) segs.push([+nums[k], +nums[k + 1], +nums[k + 2], +nums[k + 3]]);
+    });
+    const crosses = (d) => {
+      const n = (d.match(/-?\d+(\.\d+)?/g) || []).map(Number); let c = 0;
+      for (let k = 0; k + 3 < n.length; k += 2) {
+        const [x1, y1, x2, y2] = [n[k], n[k + 1], n[k + 2], n[k + 3]];
+        segs.forEach(([u1, v1, u2, v2]) => {
+          const h1 = y1 === y2, h2 = v1 === v2; if (h1 === h2) return;   // only a horizontal against a vertical can cross
+          const [hx1, hx2, hy] = h1 ? [Math.min(x1, x2), Math.max(x1, x2), y1] : [Math.min(u1, u2), Math.max(u1, u2), v1];
+          const [vy1, vy2, vx] = h1 ? [Math.min(v1, v2), Math.max(v1, v2), u1] : [Math.min(y1, y2), Math.max(y1, y2), x1];
+          if (vx > hx1 + 1 && vx < hx2 - 1 && hy > vy1 + 1 && hy < vy2 - 1) c++;
+        });
+      }
+      return c;
+    };
+    const anchor = (n, side) => ({ x: n.x + (side === "left" ? 0 : side === "right" ? NODE_W : NODE_W / 2), y: n.y + (side === "top" ? 0 : side === "bottom" ? cardH(n) : cardH(n) / 2), side });
+    const SIDES = ["left", "right", "top", "bottom"];
+    const saveBoxes = routePath.boxes; routePath.boxes = all;
+    // Each pair: try every side of both ends and keep the route that is short, passes under no part
+    // and crosses the fewest existing lines.
+    pairs.forEach(([pod, obj]) => {
+      let best = null;
+      SIDES.forEach(sa => SIDES.forEach(sb => {
+        const r = orthoRoute(anchor(pod, sa), anchor(obj, sb), sa, sb, box(pod), box(obj));
+        const sc = r.score + crosses(r.d) * 120;
+        if (!best || sc < best.sc) best = { d: r.d, sc };
+      }));
+      const path = document.createElementNS(NS, "path"); path.setAttribute("d", best.d); path.setAttribute("class", "assoc-line"); layer.appendChild(path);
+    });
+    routePath.boxes = saveBoxes;
+    // One label per object, under its card (above it when a part sits right below), never on the lines.
+    const labelFor = new Map(), placedAssoc = [];
+    pairs.forEach(([pod, obj, how]) => { const key = obj.id; if (!labelFor.has(key)) labelFor.set(key, { obj, hows: new Set() }); labelFor.get(key).hows.add(how); });
+    labelFor.forEach(({ obj, hows }) => {
+      const t = node.uses ? [...hows].join("; ") : `${pairs.length === 1 ? "1 pod" : `${pairs.length} pods`}: ${[...hows].join("; ").replace(/^runs as it$/, pairs.length === 1 ? "runs as it" : "run as it")}`;
+      const w = t.length * 5.7 + 16, h = 18, cx = obj.x + NODE_W / 2;
+      // Free of every part and of the labels already placed.
+      const free = (y) => ![...all, ...placedAssoc].some(r => cx + w / 2 > r.x && cx - w / 2 < r.x + r.w && y + h > r.y && y < r.y + r.h);
+      let y = obj.y + cardH(obj) + 6; if (!free(y)) y = obj.y - h - 6; if (!free(y)) y = obj.y + cardH(obj) + 6 + h + 4;
+      placedAssoc.push({ x: cx - w / 2 - 4, y, w: w + 8, h });
+      const bg = rect(cx - w / 2, y, w, h, "assoc-pill"); bg.setAttribute("rx", 9); layer.appendChild(bg);
+      layer.appendChild(text(cx, y + 12.5, t, "assoc-txt", "middle"));
     });
     const tip = document.createElement("div"); tip.id = "assoc-tip"; tip.className = "assoc-tip";
     tip.textContent = node.uses ? `${node.label} uses ${pairs.length} object${pairs.length > 1 ? "s" : ""} of the namespace. No line shows this: it is in the pod's manifest.`

@@ -535,11 +535,11 @@
       const text = (n.code || []).map(c => c.text || "").join("\n");
       if (!/kind:\s*(Job|Deployment|RayJob|ScaledJob|StatefulSet)/.test(text) && !/serviceAccountName/.test(text)) return;
       const uses = [], put = (name, how) => { const id = cfgByName[name]; if (id && !uses.some(u => u.to === id && u.how === how)) uses.push({ to: id, how }); };
-      [...text.matchAll(/serviceAccountName:\s*([\w-]+)/g)].forEach(x => put(x[1], "runs as this ServiceAccount"));
-      [...text.matchAll(/configMapRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads it as environment variables"));
-      [...text.matchAll(/secretRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads the secret as environment variables"));
-      [...text.matchAll(/secretKeyRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads one key of the secret"));
-      [...text.matchAll(/configMap:\s*(?:\{\s*)?\n?\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "mounts it as files"));
+      [...text.matchAll(/serviceAccountName:\s*([\w-]+)/g)].forEach(x => put(x[1], "runs as it"));
+      [...text.matchAll(/configMapRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "environment variables"));
+      [...text.matchAll(/secretRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "secret as environment variables"));
+      [...text.matchAll(/secretKeyRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "one key as a variable"));
+      [...text.matchAll(/configMap:\s*(?:\{\s*)?\n?\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "mounted as files"));
       if (uses.length) n.uses = uses;
     });
     // When each permission is used. A permission line (IAM role to a service) carries nothing: it says

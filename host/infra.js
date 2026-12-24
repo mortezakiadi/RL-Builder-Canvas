@@ -1320,6 +1320,10 @@ if aws eks describe-cluster --name "$CLUSTER_NAME" >/dev/null 2>&1; then
   kubectl delete nodeclass rl-canvas-gpu --ignore-not-found || true
   step "Cluster (about 10 minutes)"
   eksctl delete cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" --wait
+  # update-kubeconfig added this cluster to your kubeconfig; remove it so kubectl does not point at a deleted cluster.
+  K="arn:aws:eks:$AWS_REGION:$ACCOUNT:cluster/$CLUSTER_NAME"
+  if [ "$(kubectl config current-context 2>/dev/null)" = "$K" ]; then kubectl config unset current-context >/dev/null; fi
+  kubectl config delete-context "$K" >/dev/null 2>&1 || true; kubectl config delete-cluster "$K" >/dev/null 2>&1 || true; kubectl config unset "users.$K" >/dev/null 2>&1 || true
 else echo "no cluster $CLUSTER_NAME"; fi
 step "IAM roles, image build, image repository, safety timer job"
 ROLES="$POD_ROLE $BUILD_ROLE $SCHED_ROLE"; [ -z "$TIMER_JOB" ] && ROLES="$ROLES $STOP_ROLE"

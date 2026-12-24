@@ -1126,7 +1126,7 @@ A, B, C, R = os.environ["ACCOUNT"], os.environ["BUCKET"], os.environ["CLUSTER_NA
 P, S = os.environ["STOP_PROJECT"], os.environ["SCHEDULE"]
 allow = lambda act, res: {"Effect": "Allow", "Action": act, "Resource": res}
 stop = {"Version": "2012-10-17", "Statement": [
-    allow(["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], "*"),
+    allow(["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DeleteLogGroup"], "*"),
     allow(["s3:GetObject", "s3:GetObjectVersion", "s3:ListBucket"], [f"arn:aws:s3:::{B}", f"arn:aws:s3:::{B}/*"]),
     allow("eks:*", [f"arn:aws:eks:{R}:{A}:cluster/{C}", f"arn:aws:eks:{R}:{A}:*/{C}/*"]),
     allow(["eks:ListClusters", "eks:DescribeClusterVersions"], "*"),
@@ -1331,6 +1331,9 @@ for r in $ROLES; do
 done
 aws codebuild delete-project --name "$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project $BUILD_PROJECT" || true
 [ -z "$TIMER_JOB" ] && { aws codebuild delete-project --name "$STOP_PROJECT" >/dev/null 2>&1 && echo "deleted CodeBuild project $STOP_PROJECT" || true; }
+# The build logs of the image build and of the timer job.
+aws logs delete-log-group --log-group-name "/aws/codebuild/$BUILD_PROJECT" >/dev/null 2>&1 && echo "deleted its build logs" || true
+[ -z "$TIMER_JOB" ] && { aws logs delete-log-group --log-group-name "/aws/codebuild/$STOP_PROJECT" >/dev/null 2>&1 || true; }
 aws ecr delete-repository --repository-name rl-canvas-trainer --force >/dev/null 2>&1 && echo "deleted ECR repository" || true
 if [ "\${1:-}" = --delete-bucket ]; then
   step "Bucket"
@@ -1350,7 +1353,7 @@ for r in $ROLES; do aws iam get-role --role-name "$r" >/dev/null 2>&1 && { echo 
 aws ecr describe-repositories --repository-names rl-canvas-trainer >/dev/null 2>&1 && { echo "ECR repository still exists"; left=1; }
 aws codebuild batch-get-projects --names "$BUILD_PROJECT" --query 'projects[0].name' --output text 2>/dev/null | grep -q "$BUILD_PROJECT" && { echo "CodeBuild project still exists"; left=1; }
 aws cloudformation describe-stacks --stack-name "eksctl-$CLUSTER_NAME-cluster" >/dev/null 2>&1 && { echo "eksctl CloudFormation stack still exists"; left=1; }
-aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null && echo "bucket $BUCKET kept (results); delete with --delete-bucket"
+aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1 && echo "bucket $BUCKET kept (results); delete with --delete-bucket"
 [ $left = 0 ] && echo "Nothing else is left." || exit 1
 `;
     return F;

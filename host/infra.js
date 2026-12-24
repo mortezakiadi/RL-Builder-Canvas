@@ -120,16 +120,18 @@
       // the model this stage starts from: an earlier stage's checkpoint only when it is wired that way
       const src = s.model.fromStage ? recipe.stages.findIndex(o => o.output_dir === s.model.id) : -1;
       links.push(src >= 0 ? { from: `w${src + 1}`, to: wid, label: `starts from the model stage ${src + 1} trained`, kind: "data",
-          why: `Each stage builds on the one before: stage ${stage} continues training the model stage ${src + 1} produced instead of starting again from the base model.`, used: `Once, when stage ${stage} starts: it copies that model from S3 to its disk.` }
+          why: `Each stage builds on the one before: stage ${stage} continues training the model stage ${src + 1} produced instead of starting again from the base model.`, used: `Once, when stage ${stage} starts: it copies that model from S3 to its disk.`, note: DISK_IN }
         : { from: usesHub ? "hub" : "s3", to: wid, label: s.model.id ? `downloads the base model ${s.model.id}, the weights training starts from` : "downloads the base model, the weights training starts from", kind: "data",
           why: `Training changes the weights of an existing model, so the stage needs that model's weights first. ${usesHub ? "They come straight from the Hugging Face Hub, with the token from the Secret when the model is gated." : "They come from S3, where you put them."}`,
-          used: "Once, when the stage's pod starts, before the first training step. Several GB, so this is part of the start-up time." });
+          used: "Once, when the stage's pod starts, before the first training step. Several GB, so this is part of the start-up time.",
+          note: usesHub ? "The training script downloads the weights from the Hub itself, into /work on the machine's own disk (a scratch folder deleted with the pod)." : DISK_IN });
       if (s.data.dataset) links.push({ from: notHub(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid,
-        label: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? `downloads the training data ${s.data.dataset}` : `copies the training data ${s.data.dataset} from your Project Code in S3`, kind: "data",
-        why: "The trainer learns from these rows: the prompts it answers, or the examples and pairs it copies.", used: "Once, when the stage's pod starts. The trainer then reads the rows from its own disk." });
+        label: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? `downloads the training data ${s.data.dataset}` : `copies your Project Code, with the training data ${s.data.dataset}, from S3 to the pod's disk`, kind: "data",
+        why: "The trainer learns from these rows: the prompts it answers, or the examples and pairs it copies.", used: "Once, when the stage's pod starts. The trainer then reads the rows from its own disk.",
+        note: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? (usesHub && !/^s3:|^\//.test(s.data.dataset) ? "The training script downloads this dataset from the Hub itself, into /work on the machine's own disk." : DISK_IN) : DISK_IN });
       links.push({ from: wid, to: "s3", label: `saves the trained model to runs/${s.output_dir}/model in S3`, kind: "data",
         why: "The pod and its disk are deleted when the Job ends, so the model must be in S3 to survive. The next stage, the evaluation and serving read it from there.",
-        used: "At the end of training, and at each checkpoint, so a stopped run can resume." });
+        used: "Once, when training ends.", note: DISK_OUT });
       lastCkpt = wid;
 
       // vLLM server mode: its own Deployment on its own GPUs
@@ -272,9 +274,9 @@
         family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["model + code copied from S3"] });
       if (!evals.some(e => e.type_id === "custom_eval")) warnings.push("Evaluation: only Your Evaluation (command) runs for real. The other evaluation parts export a job that prints what to run and stops.");
       links.push({ from: "s3", to: "eval", label: "loads the final model and the held-out prompts", kind: "data",
-        why: "The score must come from prompts the model never trained on, and from the model the run actually produced.", used: "Once, after the last training stage has saved its model." });
+        why: "The score must come from prompts the model never trained on, and from the model the run actually produced.", used: "Once, after the last training stage has saved its model.", note: DISK_IN });
       links.push({ from: "eval", to: "s3", label: "saves the scores", kind: "data",
-        why: "The scores outlive the evaluation pod, and run.sh copies them to your computer from S3.", used: "Once, at the end of the evaluation." });
+        why: "The scores outlive the evaluation pod, and run.sh copies them to your computer from S3.", used: "Once, at the end of the evaluation.", note: DISK_OUT.replace("the model folder (without the intermediate checkpoint folders) to runs/<stage>/model, and the log and run details to runs/<stage>/out", "the scores, the log and the run details") });
       // one evaluation job per Pareto Sweep run when the evaluated stage was swept
       const swept = recipe.stages.find(st => st.sweep && recipe.evals.some(e => e.type_id === "custom_eval" && (e.model || recipe.stages[recipe.stages.length - 1].output_dir) === st.output_dir));
       (swept ? variantsOf(swept, []) : [{ tag: "" }]).forEach(vr => { files[`k8s/90-evaluation${vr.tag}.yaml`] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" }, v, P, vr.tag); });
@@ -403,6 +405,9 @@
     };
   }
   // cluster add-ons, the namespace's configuration objects, node pools, and how they connect.
+  // How a pod's files get from S3 to its disk and back: S3 is never mounted. Said on every line that copies.
+  const DISK_IN = "S3 is not mounted as a disk. The pod has a scratch folder, /work, on its machine's own disk (a Kubernetes emptyDir volume of up to 150 GiB that is deleted with the pod). The pod's first commands copy into it with the AWS CLI: your Project Code as s3://<bucket>/code/<version>.tgz, unpacked in /work, and the models of earlier stages. The copy uses the pod's short-lived credentials and the bucket permission.";
+  const DISK_OUT = "The pod's last commands copy its results from /work back to S3 with the AWS CLI: the model folder (without the intermediate checkpoint folders) to runs/<stage>/model, and the log and run details to runs/<stage>/out. Anything left in /work is deleted with the pod.";
   function diagramObjects(nodes, pools, recipe, o) {
     const role = `rl-canvas-pods-${o.cluster || "rl-canvas"}`;   // the IAM role setup.sh creates for the pods
     const aws = [{ id: "s3", icon: "aws/Arch_Amazon-Simple-Storage-Service_48.svg", label: "Amazon S3", sub: "YOUR_BUCKET: data, checkpoints" },
@@ -434,16 +439,20 @@
     // agent on its machine hands it temporary credentials for that role, and the role allows each service.
     const infraLinks = [
       { from: "sa", to: "podid", label: `Pod Identity association: the ServiceAccount rl-trainer (namespace ${NS}) is linked to the IAM role ${role}`, kind: "security",
+        where: { file: "deploy/setup.sh", find: "create-pod-identity-association", say: "the association (the step that makes it, in deploy/setup.sh)" },
         why: "The pods must read and write S3 (and the queue or Bedrock when the design uses them) without an access key stored in the cluster. The association tells EKS which IAM role pods running as this ServiceAccount may use, so the permission belongs to the ServiceAccount and every pod of the run gets the same role.",
         note: `This link is an EKS setting, not a Kubernetes object, so no YAML file holds it. deploy/setup.sh makes it with "aws eks create-pod-identity-association --namespace ${NS} --service-account rl-trainer --role-arn ...role/${role}". The ServiceAccount itself is in k8s/00-namespace-access.yaml.` },
       { from: "podid", to: "iam", label: `gives each pod that runs as rl-trainer short-lived credentials for the IAM role ${role}`, kind: "security",
         why: "Short-lived credentials renew on their own, so no long-lived key exists that could leak. Pod Identity is built into EKS Auto Mode, so the kit needs no OIDC provider or extra add-on.",
         note: `The Pod Identity agent runs on every machine. When a pod running as rl-trainer calls AWS, the agent asks EKS for credentials of ${role} and hands them to the pod. They expire and are renewed on their own, so no access key is stored anywhere.` },
       { from: "iam", to: "s3", label: "grants the pods read and write on the run's bucket", kind: "security", permission: true,
+        where: { file: "deploy/setup.sh", find: "--policy-name pods", say: "the role's policy (the step that writes it, in deploy/setup.sh)" },
         why: "Every job copies its code, data and model from S3 and writes its results back, so a pod or a machine can disappear without losing work. The role allows only this run's bucket." },
       ...(o.agentic ? [{ from: "iam", to: "sqs", label: "grants the pods taking and deleting messages on the run's queue", kind: "security", permission: true,
+        where: { file: "deploy/setup.sh", find: "--policy-name trials", say: "the queue permission (the step that adds it, in deploy/setup.sh)" },
         why: "Each agent try is one queue message. A pod deletes its message only after the try is saved, so a try whose pod dies comes back and another pod runs it. The role allows only this run's queue." }] : []),
       ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "grants the pods calling the judge model", kind: "security", permission: true,
+        where: { file: "deploy/setup.sh", find: "bedrock:InvokeModel", say: "the Bedrock permission (in deploy/setup.sh)" },
         why: "Part of the reward is a judge model's verdict. Calling it on Amazon Bedrock means no second GPU server has to run for the judge." }] : []),
       { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control",
         why: "GPU machines cost money only while a job needs them. Auto Mode starts a machine when a GPU pod is waiting and removes it when it is empty." },

@@ -696,7 +696,7 @@
     const legend = m.links.filter((l, i, arr) => arr.findIndex(x => x.from === l.from && x.to === l.to && x.kind === l.kind) === i)
       .map(l => `<div><span class="ib-k ${l.kind}"></span>${esc((m.nodes.find(n => n.id === l.from) || {}).label)} → ${esc((m.nodes.find(n => n.id === l.to) || {}).label)}: ${esc(l.label)}</div>`).join("");
     return `<div class="infra-wrap"><svg class="infra-svg" viewBox="0 0 ${Math.max(W - 360, cx + BW + 110)} ${H}" width="${Math.max(W - 360, cx + BW + 110)}" height="${H}">
-      <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+      <defs><marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
       ${lines}${svg}</svg><div class="infra-legend"><b>What flows where</b>${legend}</div></div>`;
   }
   // Review rows: actions first; the "Fine as is" rows fold into one line that opens on click.
@@ -746,7 +746,7 @@
     let cluster = "rl"; for (const w of words) { if ((cluster + "-" + w).length > 28) break; cluster += "-" + w; }
     return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.36", auto_teardown: true, max_hours: 8 };
   }
-  async function openDeploy(firstTab) {
+  async function openDeploy(firstTab, find) {
     graph.name = $("design-name").value;
     const name = graph.name || "Untitled";
     if (!account) await loadAccount();
@@ -826,7 +826,17 @@
         $("pj-check").onclick = async () => { saveProjectSettings(name, read()); try { projectCheck = await api("/api/project/check", { method: "POST", body: JSON.stringify({ folder: read().project_dir }) }); } catch (e) { projectCheck = { exists: false, folder: e.message }; } render(); };
         B.querySelectorAll("[data-preview]").forEach(b => b.onclick = () => openDataViewer(m.needs.datasets[Number(b.dataset.preview)], read().project_dir));
       } else {
-        B.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { fileTab = b.dataset.tab; render(); });
+        B.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { fileTab = b.dataset.tab; find = null; render(); });
+        // Opened from a link on the canvas: scroll to the line it points to and mark it.
+        if (find && m.files[fileTab]) {
+          const pre = B.querySelector("pre.code.hl"), at = m.files[fileTab].split("\n").findIndex(l => l.includes(find));
+          if (pre && at >= 0) {
+            const lh = parseFloat(getComputedStyle(pre).lineHeight) || 18, top = parseFloat(getComputedStyle(pre).paddingTop) || 0;
+            const band = document.createElement("div"); band.className = "code-mark"; band.style.top = (top + at * lh) + "px"; band.style.height = lh + "px";
+            pre.style.position = "relative"; pre.appendChild(band);
+            pre.scrollTop = Math.max(0, top + at * lh - pre.clientHeight / 3);
+          }
+        }
         wireReview(B, m);
         $("inf-zip").onclick = () => downloadKit(m);
         $("inf-one").onclick = () => download(fileTab.split("/").pop(), m.files[fileTab], "text/plain");
@@ -933,7 +943,7 @@
         ["source", "target"].forEach(k => { if (e[k]) { delete e[k].side; delete e[k].side_user; delete e[k].along; } }); });
       saveInfraLayout(infraKey, lay); drawInfraView();
     }
-    if (m.type === "open_file" && m.file) openDeploy(m.file);
+    if (m.type === "open_file" && m.file) openDeploy(m.file, m.find);
   });
   function drawInfraView() {
     graph.name = $("design-name").value;
@@ -941,7 +951,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=97";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=101";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

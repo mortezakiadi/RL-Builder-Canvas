@@ -687,6 +687,12 @@
       if (node.kind_label) g.appendChild(text(lblX, H / 2 + 12, node.kind_label, "kind-label"));
       { const tt = document.createElementNS(svg.namespaceURI, "title");
         tt.textContent = [lbl + (node.kind_label ? ` (${node.kind_label})` : ""), ...(node.info || []).slice(0, 1)].join(": "); g.appendChild(tt); }
+      // Hover a pod for a moment to see what it uses (its ServiceAccount, ConfigMaps, Secrets), or hover one of
+      // those objects to see every pod that uses it. Nothing is saved; moving away hides the lines.
+      if (node.uses || design.nodes.some(o => (o.uses || []).some(u => u.to === node.id))) {
+        g.addEventListener("mouseenter", () => { clearTimeout(assocTimer); assocTimer = setTimeout(() => showAssoc(node), 700); });
+        g.addEventListener("mouseleave", () => { clearTimeout(assocTimer); hideAssoc(); });
+      }
       if (mult > 1) {
         const b = document.createElementNS(svg.namespaceURI, "circle");
         b.setAttribute("cx", NODE_W - 2); b.setAttribute("cy", 2); b.setAttribute("r", 12); b.setAttribute("class", "mult-badge");
@@ -1113,6 +1119,34 @@
         });
       }
     });
+  }
+  // ---- links no line shows: what a pod uses, drawn while the pointer rests on it ----
+  let assocTimer = null;
+  function hideAssoc() { const l = $("assoc-layer"); if (l) l.remove(); const t = $("assoc-tip"); if (t) t.remove(); }
+  function showAssoc(node) {
+    hideAssoc();
+    const pairs = node.uses ? node.uses.map(u => [node, nodeById(u.to), u.how]).filter(p => p[1])
+      : design.nodes.filter(o => (o.uses || []).some(u => u.to === node.id)).map(o => [o, node, o.uses.find(u => u.to === node.id).how]);
+    if (!pairs.length) return;
+    const NS = svg.namespaceURI, layer = document.createElementNS(NS, "g"); layer.id = "assoc-layer"; vp.appendChild(layer);
+    const mid = (n) => ({ x: n.x + NODE_W / 2, y: n.y + cardH(n) / 2 });
+    pairs.forEach(([pod, obj, how]) => {
+      const a = mid(pod), b = mid(obj);
+      // Leave and enter on the sides that face each other.
+      const horiz = Math.abs(a.x - b.x) > Math.abs(a.y - b.y);
+      const s0 = horiz ? { x: a.x + Math.sign(b.x - a.x) * NODE_W / 2, y: a.y, side: b.x > a.x ? "right" : "left" } : { x: a.x, y: a.y + Math.sign(b.y - a.y) * cardH(pod) / 2, side: b.y > a.y ? "bottom" : "top" };
+      const t0 = horiz ? { x: b.x - Math.sign(b.x - a.x) * NODE_W / 2, y: b.y, side: b.x > a.x ? "left" : "right" } : { x: b.x, y: b.y - Math.sign(b.y - a.y) * cardH(obj) / 2, side: b.y > a.y ? "top" : "bottom" };
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", horiz ? `M${s0.x},${s0.y} H${(s0.x + t0.x) / 2} V${t0.y} H${t0.x}` : `M${s0.x},${s0.y} V${(s0.y + t0.y) / 2} H${t0.x} V${t0.y}`);
+      path.setAttribute("class", "assoc-line"); layer.appendChild(path);
+      const L = path.getTotalLength(), at = path.getPointAtLength(L / 2), w = how.length * 5.6 + 14;
+      const bg = rect(at.x - w / 2, at.y - 9, w, 18, "assoc-pill"); bg.setAttribute("rx", 9); layer.appendChild(bg);
+      layer.appendChild(text(at.x, at.y + 4, how, "assoc-txt", "middle"));
+    });
+    const tip = document.createElement("div"); tip.id = "assoc-tip"; tip.className = "assoc-tip";
+    tip.textContent = node.uses ? `${node.label} uses ${pairs.length} object${pairs.length > 1 ? "s" : ""} of the namespace. No line shows this: it is in the pod's manifest.`
+      : `${pairs.length} pod${pairs.length > 1 ? "s" : ""} use${pairs.length > 1 ? "" : "s"} ${node.label}: ${pairs.map(p => p[0].label).join(", ")}.`;
+    $("canvas-wrap").appendChild(tip);
   }
   // ---- tagged lines: a line cut into two numbered stubs, to clear busy areas ----
   // The number is the line's own number when it has one (the Infrastructure view numbers every
@@ -2276,7 +2310,7 @@
     s.setAttribute("class", "mini-sketch");
     s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("width", "100%");
     const defs = document.createElementNS(NS, "defs");
-    defs.innerHTML = `<marker id="msk-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#94a3b8"/></marker>`;
+    defs.innerHTML = `<marker id="msk-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#94a3b8"/></marker>`;
     s.appendChild(defs);
     const byRef = {}; kids.forEach(k => byRef[k.ref] = k);
     // edges first (behind boxes)
@@ -3185,19 +3219,20 @@
   // Names in the box's text get their own look, so they stand out from the sentence: Kubernetes and
   // AWS names (rl-trainer, rl-canvas-pods-...), file paths (deploy/setup.sh) and quoted commands.
   function hlMark(t) {
-    const names = (x) => x.replace(/(^|[\s(“"])((?:rl-|webarena-|agentbench-)[a-z0-9-]*[a-z0-9]|(?:k8s|deploy|agentic|gyms|seed-data)\/[\w./-]*\w|[\w-]+\.(?:yaml|sh|py|json))(?=[\s).,;:”"]|$)/g, (m0, pre, name) => `${pre}<code class="hl-name">${name}</code>`);
+    const lines = (x) => x.replace(/\b(lines?|from line) ((?:\d+(?:, | and )?)+)/g, (m0, w, list) => `${w} ` + list.replace(/\d+/g, n => `<a href="#" class="hl-line" data-line="${n}" title="Light up line ${n}">${n}</a>`));
+    const names = (x) => lines(x).replace(/(^|[\s(“"])((?:rl-|webarena-|agentbench-)[a-z0-9-]*[a-z0-9]|(?:k8s|deploy|agentic|gyms|seed-data)\/[\w./-]*\w|[\w-]+\.(?:yaml|sh|py|json))(?=[\s).,;:”"]|$)/g, (m0, pre, name) => /\/.+\.(yaml|sh|py|json)$/.test(name) && /^(k8s|deploy|agentic|gyms)\//.test(name) ? `${pre}<a href="#" class="hl-file" data-file="${name}" title="Open ${name} in Deploy"><code class="hl-name">${name}</code></a>` : `${pre}<code class="hl-name">${name}</code>`);
     // A quoted command is shown whole as one command; the names around it are marked.
     return escapeHtml(t).split(/("(?:aws|kubectl|docker) [^"]+")/).map((part, k) => k % 2 ? `<code class="hl-cmd">${part.slice(1, -1)}</code>` : names(part)).join("");
   }
 
-  let hlSpot = null;   // where the person dragged the orange box to, kept while the page is open
+  let hlSpot = null, hlWhere = null;   // where the person dragged the orange box to, kept while the page is open
   function updateHighlightLabel() {
     let el = $("hl-label");
     if (!el) {
       el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el);
       // Drag the box anywhere over the canvas (not by its Stop button). The spot is kept for the next one.
       el.addEventListener("mousedown", (ev) => {
-        if (ev.target.closest("button")) return;
+        if (ev.target.closest("button, a")) return;
         ev.preventDefault(); ev.stopPropagation();
         const wrap = $("canvas-wrap").getBoundingClientRect(), r = el.getBoundingClientRect();
         const dx = ev.clientX - r.left, dy = ev.clientY - r.top;
@@ -3216,17 +3251,24 @@
     if (highlight) {
       let notes = (highlight.notes || []).filter(Boolean); const st = highlight.story;
       // One line lit up: name its two ends, then say why it exists (the design reason) and where it is made.
-      let head = "";
+      let head = ""; hlWhere = null;
       if (!notes.length && highlight.edgeIds && highlight.edgeIds.size === 1) {
         const ed = design.edges.find(x => highlight.edgeIds.has(x.id));
         if (ed) {
           notes = [ed.why ? "Why: " + ed.why : "", ed.used ? "When it is used: " + ed.used : "", ed.note || ""].filter(Boolean);
+          hlWhere = ed.where || null;
           head = `<div class="hl-head">${/^\d+$/.test(String(ed.label || "")) ? `Line ${escapeHtml(ed.label)} · ` : ""}${escapeHtml(nodeName(ed.source.node))} → ${escapeHtml(nodeName(ed.target.node))}</div>`;
         }
       }
       el.innerHTML = st && st.steps.length
         ? `<div><b>${escapeHtml(st.title)}</b><ol class="hl-notes">${st.steps.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ol><div class="hl-src">The orange lines on the canvas show this path. You clicked: “${escapeHtml(highlight.label)}”</div></div> <button class="tb" id="hl-stop">Stop</button>`
-        : `<div>${head}<b>${hlMark(highlight.label || "Lit up on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${hlMark(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
+        : `<div>${head}<b>${hlMark(highlight.label || "Lit up on the canvas")}</b>${notes.length || hlWhere ? `<ul class="hl-notes">${notes.map(n => `<li>${hlMark(n)}</li>`).join("")}${hlWhere ? `<li>Where to find it: <a href="#" class="hl-where">open ${escapeHtml(hlWhere.say)}</a></li>` : ""}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
+      // Links in the box: a line number lights that line; a file or "Where to find it" opens it in Deploy.
+      el.querySelectorAll("[data-line]").forEach(x => x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation();
+        const ln = design.edges.find(e2 => String(e2.label) === x.dataset.line);
+        if (ln) showHighlight({ label: ln.title || "", edges: [ln.id], chains: [[ln.source.node, ln.target.node]] }); });
+      el.querySelectorAll("[data-file]").forEach(x => x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); post({ type: "open_file", file: x.dataset.file }); });
+      const wh = el.querySelector(".hl-where"); if (wh) wh.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); post({ type: "open_file", file: hlWhere.file, find: hlWhere.find }); };
       $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); };
     }
   }

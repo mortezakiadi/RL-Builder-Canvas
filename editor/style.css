@@ -414,5 +414,14 @@ path.edge.flowing.rev { animation-direction: reverse; }
 
 /* names inside the orange box: monospace on a dark chip so they read apart from the sentence */
 .hl-label .hl-head { font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; opacity: .75; margin-bottom: 2px; }
-.hl-label code.hl-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: #1e293b; color: #fde68a; padding: 0 4px; border-radius: 4px; white-space: nowrap; }
-.hl-label code.hl-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: #1e293b; color: #a5f3fc; padding: 1px 4px; border-radius: 4px; }
+.hl-label code.hl-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: #fef3c7; color: #7c2d12; border: 1px solid #fcd34d; padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+.hl-label code.hl-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: #fffbeb; color: #1e3a8a; border: 1px solid #fde68a; padding: 1px 4px; border-radius: 4px; }
+
+/* links no line shows (what a pod uses), drawn while the pointer rests on it */
+.assoc-line { fill: none; stroke: #7c3aed; stroke-width: 2; stroke-dasharray: 5 4; animation: rlc-flow .9s linear infinite; pointer-events: none; }
+.assoc-pill { fill: #f5f3ff; stroke: #7c3aed; stroke-width: 1; pointer-events: none; }
+.assoc-txt { fill: #4c1d95; font-size: 10px; font-weight: 600; pointer-events: none; }
+.assoc-tip { position: absolute; left: 12px; bottom: 12px; max-width: 420px; background: #f5f3ff; color: #4c1d95; border: 1px solid #c4b5fd; border-radius: 8px; padding: 6px 10px; font-size: 12px; z-index: 21; pointer-events: none; }
+
+.hl-label a.hl-line, .hl-label a.hl-where { color: #1e3a8a; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.hl-label a.hl-file { text-decoration: none; cursor: pointer; } .hl-label a.hl-file code { text-decoration: underline; }

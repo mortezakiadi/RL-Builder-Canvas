@@ -248,3 +248,6 @@ main { display: flex; }
 .dv-role { display: inline-block; border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 600; background: #334155; color: #e2e8f0; }
 .dv-role.train { background: #14532d; color: #bbf7d0; } .dv-role.heldout { background: #7c2d12; color: #fed7aa; }
 .dv-role.redteam { background: #7f1d1d; color: #fecaca; } .dv-role.gym { background: #1e3a8a; color: #bfdbfe; }
+
+/* the line a canvas link points to, marked in the Deploy file view */
+.code-mark { position: absolute; left: 0; right: 0; background: rgba(245,158,11,.28); border-left: 3px solid #f59e0b; pointer-events: none; }

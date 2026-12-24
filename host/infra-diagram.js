@@ -214,7 +214,7 @@
     });
     const keyHtml = Object.entries(KINDS).map(([k2, v]) => `<label class="id-key${hidden.has(k2) ? " off" : ""}" title="Click the name to show or hide these lines; click the colour to change it">`
       + `<input type="color" data-color="${k2}" value="${LINK_STYLE[k2][0]}"><span class="id-k" style="border-color:${LINK_STYLE[k2][0]};border-top-style:${LINK_STYLE[k2][1] ? "dashed" : "solid"}"></span><span data-toggle="${k2}">${v}</span></label>`).join("");
-    const markers = Object.keys(KINDS).map(k2 => `<marker id="ida-${k2}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${LINK_STYLE[k2][0]}"/></marker>`).join("");
+    const markers = Object.keys(KINDS).map(k2 => `<marker id="ida-${k2}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${LINK_STYLE[k2][0]}"/></marker>`).join("");
     const svgText = `<svg class="id-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${styleBlock(T)}
       <defs>${markers}</defs><rect x="0" y="0" width="${W}" height="${H}" fill="${T.bg}"/>
       ${under}${lines}${svg}</svg>`;
@@ -523,8 +523,24 @@
         const label = l.to === "workloads" ? l.label + " (pods in this pool)" : l.label;
         legend.push({ n: legend.length + 1, id: "e" + hash(key), from: a, to: b, label, kind: l.kind });
         edges.push({ id: "e" + hash(key), source: { node: a, port: "out_a" }, target: { node: b, port: "in_a" }, label: String(legend.length),
-          title: label, ...(l.why ? { why: l.why } : {}), ...(l.note ? { note: l.note } : {}), ...(l.permission ? { permission: true } : {}), ...(l.used ? { used: l.used } : {}), flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
+          title: label, ...(l.why ? { why: l.why } : {}), ...(l.note ? { note: l.note } : {}), ...(l.permission ? { permission: true } : {}), ...(l.used ? { used: l.used } : {}), ...(l.where ? { where: l.where } : {}), flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
       }));
+    });
+    // What each pod uses that no line shows: read from the pod's own manifest (its service account,
+    // the ConfigMaps and Secrets it reads as environment variables or mounts as files). Hovering the pod,
+    // or the object, draws these links for a moment.
+    const cfgByName = Object.fromEntries((m.config || []).filter(o => o.id !== "netpol" && o.id !== "quota").map(o => [o.label, o.id]));
+    nodes.forEach(n => {
+      if (n.id === "keda") return;   // its file is the trial pods' ScaledJob; KEDA itself runs as keda-operator in namespace keda
+      const text = (n.code || []).map(c => c.text || "").join("\n");
+      if (!/kind:\s*(Job|Deployment|RayJob|ScaledJob|StatefulSet)/.test(text) && !/serviceAccountName/.test(text)) return;
+      const uses = [], put = (name, how) => { const id = cfgByName[name]; if (id && !uses.some(u => u.to === id && u.how === how)) uses.push({ to: id, how }); };
+      [...text.matchAll(/serviceAccountName:\s*([\w-]+)/g)].forEach(x => put(x[1], "runs as this ServiceAccount"));
+      [...text.matchAll(/configMapRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads it as environment variables"));
+      [...text.matchAll(/secretRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads the secret as environment variables"));
+      [...text.matchAll(/secretKeyRef:\s*\{\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "reads one key of the secret"));
+      [...text.matchAll(/configMap:\s*(?:\{\s*)?\n?\s*name:\s*([\w-]+)/g)].forEach(x => put(x[1], "mounts it as files"));
+      if (uses.length) n.uses = uses;
     });
     // When each permission is used. A permission line (IAM role to a service) carries nothing: it says
     // what the role may do. It is used by the data lines that reach that service, so name them by number.
@@ -537,9 +553,17 @@
       e.note = e.note || "Nothing flows along this line. It is a permission written into the role's policy by deploy/setup.sh.";
       e.used = `${uses.length ? `On line${uses.length > 1 ? "s" : ""} ${nums(uses)}: each time a pod uses ${nameOf0[svc]} there, AWS checks the pod's credentials${cred ? ` (from line ${cred.n})` : ""} against this permission and refuses the call when it is missing.` : `AWS checks it each time a pod uses ${nameOf0[svc]}.`}`;
     });
+    // Lines that copy between S3 and a pod point at the pod's manifest, where the scratch folder and the copy commands are.
+    edges.forEach(e => {
+      if (e.where || !/S3 is not mounted|copy its results from \/work/.test(e.note || "")) return;
+      const into = e.source.node === "s3", pod = nodes.find(n => n.id === (into ? e.target.node : e.source.node));
+      const f = pod && (pod.code || []).find(c => /\.yaml$/.test(c.file) && /\/work/.test(c.text || ""));
+      if (f) e.where = { file: f.file, find: into ? "emptyDir" : 'aws s3 cp /work/out', say: `${into ? "the scratch folder /work and the copy commands" : "the commands that copy the results back"} (in ${f.file})` };
+    });
     const grantNums = grants.map(e => Number(e.label));
     edges.filter(e => (e.source.node === "sa" && e.target.node === "podid") || (e.source.node === "podid" && e.target.node === "iam")).forEach(e => {
-      e.used = `The first time a program in a pod calls AWS, and again whenever the short-lived credentials expire. What the role may then do is on line${grantNums.length > 1 ? "s" : ""} ${nums(grantNums)}.`;
+      const may = grants.map(g => `${g.title.replace(/^grants the pods /, "")} (line ${g.label})`);
+      e.used = `The first time a program in a pod calls AWS, and again whenever the short-lived credentials expire. With those credentials a pod can do only what the role's permissions allow: ${may.length > 1 ? may.slice(0, -1).join(", ") + " and " + may[may.length - 1] : may[0]}.`;
     });
     // Put connected parts close together: inside each row or column of slots, swap two parts
     // whenever that makes the lines shorter, until no swap helps. Parts stay in their frames.
@@ -611,7 +635,7 @@
       const { id, source, target, ...rest } = s;
       // The number on a line is its row in the list, which changes with the design: never take an old one.
       if (/^\d+$/.test(String(rest.label || ""))) delete rest.label;
-      delete rest.title; delete rest.note; delete rest.why; delete rest.used; delete rest.permission;
+      delete rest.title; delete rest.note; delete rest.why; delete rest.used; delete rest.permission; delete rest.where;
       if (!keepXY) { delete rest.waypoints; delete rest.waypoint; delete rest.user_routed; }
       Object.assign(e, rest);
       if (!keepXY) return;

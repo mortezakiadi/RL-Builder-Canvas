@@ -68,6 +68,7 @@
       if (s.method === "soup") {
         const wid = `w${stage}`;
         nodes.push({ id: wid, kind: "job", label: `Stage ${stage}: ${s.name}`, heading: "A weight average on CPU:", sub: "Job, 1 pod · CPU only",
+          say: `A Kubernetes Job with one pod that averages the weights of the ${s.soup.models.length} models the earlier stages trained. Averaging needs no GPU, so it runs on an ordinary CPU machine and stops once the mixed model is saved to S3.`,
           inside: [{ t: `${s.soup.models.length} models mixed ${s.soup.mix.join(" / ")}` }], group: "cpu", stage, placement: ["general-purpose node pool (no GPU)"],
           mounts: ["models copied from S3", "result copied to S3"] });
         s.soup.models.filter(x => x.fromStage).forEach(x => { const k = recipe.stages.findIndex(o => o.output_dir === x.id); if (k >= 0) links.push({ from: `w${k + 1}`, to: wid, label: "model to mix", kind: "data" }); });
@@ -110,6 +111,7 @@
       nodes.push({ id: wid, kind: isRay ? "rayjob" : (nodeCount > 1 ? "indexedjob" : "job"), label: `Stage ${stage}: ${s.name}`,
         heading: isRay ? "Ray places each model on its own GPU group:" : `One training process${perNode > 1 ? ` per GPU (${perNode})` : ""}. In its GPU memory:`,
         sub: `${isRay ? "RayJob (KubeRay)" : nodeCount > 1 ? `Indexed Job, ${nodeCount} pods` : "Job, 1 pod"} · ${gpuCount} × ${gpuType.split(" ")[0]} (${g.family})`,
+        say: `${isRay ? "A RayJob: KubeRay starts a small Ray cluster for this stage, and Ray puts each model on its own group of GPUs." : nodeCount > 1 ? `An Indexed Job: ${nodeCount} pods start together, one on each machine, and train as one run.` : "A Kubernetes Job: one pod that trains and stops when training ends."} It uses ${gpuCount} NVIDIA ${gpuType.split(" ")[0]} GPU${gpuCount > 1 ? "s" : ""} on ${nodeCount > 1 ? `${nodeCount} ${g.family} machines` : `one ${g.family} machine`}. It copies its code and data from S3 when it starts and copies the trained model back to S3 when it finishes.`,
         inside, group: "gpu", stage, family: g.family,
         placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", ...(nodeCount > 1 ? [`podAntiAffinity: 1 pod per node (${nodeCount} nodes)`] : [])],
         mounts: ["code + inputs copied from S3 to /work", "script at /app", "results copied to S3 at the end"] });
@@ -125,7 +127,8 @@
       // vLLM server mode: its own Deployment on its own GPUs
       if (vllmServer) {
         const vid = `vllm${stage}`;
-        nodes.push({ id: vid, kind: "deployment", label: `vLLM server for stage ${stage}`, sub: `Deployment + Service · ${perNode} × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
+        nodes.push({ id: vid, kind: "deployment", label: `vLLM server for stage ${stage}`, sub: `Deployment + Service · ${perNode} × ${gpuType.split(" ")[0]}`,
+          say: `A Deployment that keeps one pod running the vLLM inference server on ${perNode} ${gpuType.split(" ")[0]} GPU${perNode > 1 ? "s" : ""}. The trainer sends it prompts and gets the model's answers back, so writing answers and training run on separate GPUs.`, group: "gpu", stage, family: g.family,
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", "podAffinity: prefer the trainer's node"], mounts: ["S3 at /checkpoints"] });
         links.push({ from: wid, to: vid, label: "prompts → answers", kind: "data" });
         links.push({ from: wid, to: vid, label: "new weights after each update (NCCL)", kind: "sync" });
@@ -136,6 +139,7 @@
       if (rw.includes("unit_test_reward")) {
         if (!nodes.some(n => n.id === "sandbox")) {
           nodes.push({ id: "sandbox", kind: "deployment", label: "Code sandbox", sub: "Deployment · each pod in its own Nitro Sandbox · CPU", group: "cpu", sandbox: true,
+            say: "A Deployment of sandbox pods on CPU machines. Each pod runs inside its own Nitro Sandbox, a small virtual machine, and runs the code the model wrote against the unit tests. It cannot send anything out, so bad code cannot reach anything else.",
             placement: ["runtimeClassName: isolated-sandbox: each pod runs in its own Nitro Sandbox, a small virtual machine", "NetworkPolicy: no egress", "no service account token"] });
           files["k8s/06-code-sandbox.yaml"] = sandboxYaml();
         }
@@ -148,6 +152,7 @@
         const tries = P(runner, "tries_per_task"), turns = harness ? P(harness, "max_turns") : 8, par = box ? P(box, "max_parallel") : 64;
         const nitro = !(box && P(box, "isolation") === "plain container");   // a Nitro Sandbox per try unless plain containers were chosen
         nodes.push({ id: "sandboxes", kind: "job", label: "Agent sandboxes: one pod per try", heading: "Inside each pod, for one try:", group: "cpu", stage,
+          say: "One short-lived pod for each agent try. KEDA starts a pod for each message waiting on the queue. Inside it the gym, the agent and the grader run as containers for that one try; the pod saves the scored try to S3 and ends.",
           containers: [{ name: "fetch (init)", sub: "takes one try off the SQS queue", code: [["agentic/runner/fetch.py", "takes one try off the queue", "Runs first in every trial pod, then exits. It takes exactly one message off the SQS queue and writes the task (instruction, incident id, model name, policy version) to /logs/task.json on the pod's shared disk, where the gym and the agent read it. It keeps the message's receipt, so the message is deleted only after the trial is saved; if the pod dies first, the message comes back after 15 minutes and another pod runs the try."], ["agentic/k8s/trial-scaledjob.yaml", "the trial pod and its containers", "The ScaledJob tells KEDA: look at the SQS queue every 5 seconds and start one trial Job for each waiting message, at most the Sandbox Pool's limit at once. The TriggerAuthentication makes KEDA read the queue length with its own IAM role."]] },
             { name: `gym ${gym ? P(gym, "name") : ""} (MCP server)`, sub: "sidecar: the tools and the world's data", code: [["agentic/gym/server.py", "the gym's MCP server", "A sidecar container that stays up while the agent works. It builds the incident's world from its spec (13 services with 60 minutes of metrics and logs, 24 hours of deploys and every config, with one planted fault) and serves read-only tools over MCP on localhost:8000: list_services, get_metrics, search_logs, recent_deploys, get_config, and submit_diagnosis, which ends the try. The investigation has a budget of 14 calls. Every call is recorded in /logs/gym/, so the grader can check what the agent looked at. It knows nothing about grading."], ["agentic/gym/Dockerfile", "the gym image", "The gym image holds only the MCP server, the world generator (world.py) and the incident specs (incidents.json). CodeBuild builds it during setup."]] },
             { name: "agent harness", sub: `the model-and-tools loop, up to ${turns} turns`, code: [["agentic/agent/agent.py", "the agent loop", 'The loop between the model and the gym. It asks the gym for its tool list, sends the task and the tools to the vLLM server, runs each tool call the model asks for on the gym, adds the result to the conversation, and goes again until the model stops or the turn limit is reached. It records every turn, including the exact token ids the model wrote, in /logs/agent/trajectory.json, so the trainer trains on exactly those tokens. It never retries or repairs a broken call, so the score stays honest about the model.']] },
@@ -158,7 +163,8 @@
             { t: "grader runs after the try", note: "trajectory + score saved to S3" }],
           placement: [nitro ? "runtimeClassName: isolated-sandbox: the pod runs in its own Nitro Sandbox, a small virtual machine" : "a plain container, sharing the machine's kernel", "deleted after the try (one try per pod)", "runs as ServiceAccount rl-trainer, which may only use the bucket, the queue and Bedrock"] });
         const aid = `agentvllm${stage}`;
-        nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
+        nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`,
+          say: `A Deployment that keeps one pod running vLLM on one ${gpuType.split(" ")[0]} GPU. Every agent try calls it for the model's next step, and it loads each new version of the trained adapter while training goes on.`, group: "gpu", stage, family: g.family,
           containers: [{ name: "vLLM", sub: `serves ${(s.model && s.model.id) || "the base model"} + the current LoRA adapter`, code: [["agentic/k8s/agent-vllm.yaml", "the vLLM server and its sidecar", 'vLLM serves the base model through the OpenAI chat API with tool calling, and can load LoRA adapters while it runs. The agents choose the weights by model name: the base model for the evaluation before training, policy-vNNNN for the adapter of step NNNN during training.']] },
             { name: "weight-sync sidecar", sub: "loads each new adapter from S3 into vLLM", code: [["agentic/runner/vllm_sync.py", "the weight sync", 'Listens on port 8001. After each GRPO update the trainer saves the LoRA adapter to S3 and calls /sync. This sidecar downloads the adapter to the disk it shares with vLLM, asks vLLM to load it as policy-vNNNN, and unloads the one from two versions ago, so GPU memory stays flat.']] }],
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu"] });
@@ -209,12 +215,13 @@
     if (tracker) {
       const b = P(tracker, "backend");
       if (b === "Weights & Biases") nodes.push({ id: "tracker", kind: "external", label: "Weights & Biases", sub: "hosted; API key in a Secret", group: "external" });
-      else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu" }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
+      else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu", say: `A Deployment that keeps one ${b} server running on a CPU machine, so every job sends its training curves to one place you can open in a browser.` }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
       recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "metrics", kind: "metric" }));
     }
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "final_checker", "custom_eval"].includes(n.type_id));
     if (evals.length && lastCkpt) {
       nodes.push({ id: "eval", kind: "job", label: "Evaluation", sub: `Job · 1 GPU · ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(", ")}`, group: "gpu",
+        say: `A Kubernetes Job with one pod on one GPU. After training it loads the final model from S3, runs ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(" and ")} on the held-out prompts, and writes the scores back to S3.`,
         family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["model + code copied from S3"] });
       if (!evals.some(e => e.type_id === "custom_eval")) warnings.push("Evaluation: only Your Evaluation (command) runs for real. The other evaluation parts export a job that prints what to run and stops.");
       links.push({ from: "s3", to: "eval", label: "final checkpoint + held-out prompts", kind: "data" });
@@ -227,6 +234,7 @@
     if (serve && lastCkpt) {
       const replicas = Number(P(serve, "replicas")) || 1;
       nodes.push({ id: "serve", kind: "deployment", label: `Serving (${P(serve, "engine")})`, sub: `Deployment + Service · ${replicas} replica${replicas > 1 ? "s" : ""} · 1 GPU each`, group: "gpu",
+        say: `A Deployment that keeps ${replicas} pod${replicas > 1 ? "s" : ""} running ${P(serve, "engine")}, each on one GPU, behind a Service that gives ${replicas > 1 ? "them" : "it"} one address. The pods are spread across Availability Zones, so losing one zone does not stop the model from answering.`,
         family: (Object.values(pools)[0] || { family: "g6e" }).family, placement: ["topologySpread: across zones"], mounts: ["model copied from S3 at start"] });
       links.push({ from: "s3", to: "serve", label: "final weights", kind: "data" });
       files["k8s/95-serving.yaml"] = serveYaml(recipe, P(serve, "engine"), replicas, Object.values(pools)[0] || { family: "g6e" });
@@ -246,6 +254,7 @@
       // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.
       for (let k = warnings.length - 1; k >= 0; k--) if (/RayJob runs a placeholder/.test(warnings[k])) warnings.splice(k, 1);
       nodes.filter(n => /^w\d+$/.test(n.id)).forEach(n => { n.kind = "job"; n.sub = "Job, 1 pod · agentic GRPO trainer (LoRA) · 1 GPU";
+        n.say = "A Kubernetes Job: one pod on its own GPU machine that runs the agentic GRPO trainer. Each step it puts the tries on the queue, waits for the scored tries in S3, and updates the LoRA adapter. It never shares a machine with the vLLM server the agents call.";
         n.heading = "One training process on one GPU:";
         n.inside = [{ t: `policy: ${agentic.model} + a LoRA adapter (trainable)` },
           { t: "no answer-writing engine here", note: "the agents call the vLLM server pod on the other GPU machine" },

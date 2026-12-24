@@ -8,6 +8,12 @@ This is the **RL Builder** (github.com/mortezakiadi/RL-Builder-Canvas): only the
 
 ![GRPO pipeline built by the demo](docs/img/grpo-pipeline.png)
 
+## Watch it (2.5 minutes)
+
+[![Screen recording: from a ready-made GRPO pipeline to a real run on Amazon EKS](docs/img/demo-poster.jpg)](docs/media/rl-builder-demo.mp4)
+
+[docs/media/rl-builder-demo.mp4](docs/media/rl-builder-demo.mp4) shows the whole path in one take. A narrated demo builds a GRPO pipeline that trains a 1.5B model with a custom quiz-quality reward. The Infrastructure view shows how that pipeline runs on EKS Auto Mode. Deploy fills in the account and project settings, including the automatic shutdown, and writes the deployment kit. The last part is the output of a real run of that kit on 23 December 2026: setup, a 3-step GRPO trial on one L40S GPU with its evaluation, the safety timer deleting the cluster from inside AWS, and the final check that nothing was left but the results bucket. Account numbers in the recording are replaced with 111122223333.
+
 ## What it does
 
 - **RL palettes.** 82 parts in nine groups: Data & Feedback, Models, Reward Signals, Rollout & Sampling, Trainers, Objective & Regularization, Evaluation & Ablation, Frameworks & Infra, Deploy.

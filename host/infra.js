@@ -1254,7 +1254,7 @@ run_stage() {  # number, file prefix; a Pareto Sweep stage has one Job file per 
   step "Stage $n"
   for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl apply -f "$f"; kubectl -n ${NS} rollout status deploy/vllm-$n --timeout=40m; done
   for f in "$OUT"/$pre-2-*.yaml; do run_job_file "$f" || exit 1; done
-  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] && kubectl delete -f "$f" --ignore-not-found; done
+  for f in "$OUT"/$pre-1-*.yaml; do [ -e "$f" ] || continue; kubectl delete -f "$f" --ignore-not-found; done
 }
 ${stageRuns}
 ${hasEval ? `step "Evaluation"

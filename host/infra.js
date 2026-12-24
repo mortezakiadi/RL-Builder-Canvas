@@ -147,6 +147,10 @@
         const box = up(runner.id, "in_sandbox")[0], harness = up(runner.id, "in_agent")[0], gym = harness && up(harness.id, "in_env")[0];
         const tries = P(runner, "tries_per_task"), turns = harness ? P(harness, "max_turns") : 8, par = box ? P(box, "max_parallel") : 64;
         nodes.push({ id: "sandboxes", kind: "job", label: "Agent sandboxes: one pod per try", heading: "Inside each pod, for one try:", group: "cpu", stage,
+          containers: [{ name: "fetch (init)", sub: "takes one try off the SQS queue" },
+            { name: `gym ${gym ? P(gym, "name") : ""} (MCP server)`, sub: "sidecar: the tools and the world's data" },
+            { name: "agent harness", sub: `the model-and-tools loop, up to ${turns} turns` },
+            { name: "grader (verifier)", sub: "scores the try, saves the trial to S3" }],
           sub: `KEDA ScaledJob · up to ${par} at once · gVisor · CPU`,
           inside: [{ t: `agent harness: model ↔ tools, up to ${turns} turns`, note: "only the model's own tokens are trained on" },
             { t: `gym ${gym ? P(gym, "name") : ""} as an MCP server`, note: gym ? P(gym, "tools") : "" },
@@ -154,18 +158,20 @@
           placement: ["runtimeClassName: gvisor", "NetworkPolicy: may reach only the vLLM server", "no service account token", "deleted after the try"] });
         const aid = `agentvllm${stage}`;
         nodes.push({ id: aid, kind: "deployment", label: "vLLM server the agents call", sub: `Deployment + Service · 1 × ${gpuType.split(" ")[0]}`, group: "gpu", stage, family: g.family,
+          containers: [{ name: "vLLM", sub: `serves ${(s.model && s.model.id) || "the base model"} + the current LoRA adapter` }, { name: "weight-sync sidecar", sub: "loads each new adapter from S3 into vLLM" }],
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu"] });
         pools[g.family].gpus = Math.min(g.max, pools[g.family].gpus + 1);
         links.push({ from: wid, to: "sqs", label: `tasks to try (${tries} tries per task)`, kind: "data" });
         links.push({ from: "sqs", to: "sandboxes", label: "one message per try", kind: "data" });
         links.push({ from: "keda", to: "sandboxes", label: "starts pods while messages wait", kind: "control" });
-        links.push({ from: "sandboxes", to: aid, label: "model calls (OpenAI chat API)", kind: "data" });
-        links.push({ from: "sandboxes", to: "s3", label: "trajectory + score per try", kind: "data" });
+        links.push({ from: "sandboxes--c2", to: aid, label: "model calls (OpenAI chat API)", kind: "data" });
+        links.push({ from: usesHub ? "hub" : "s3", to: aid, label: "base model", kind: "data" });
+        links.push({ from: "sandboxes--c3", to: "s3", label: "trajectory + score per try", kind: "data" });
         links.push({ from: "s3", to: wid, label: "scored trajectories for the GRPO group", kind: "data" });
-        links.push({ from: wid, to: aid, label: "new weights after each update", kind: "sync" });
+        links.push({ from: wid, to: `${aid}--c1`, label: "new weights after each update (LoRA adapter via S3)", kind: "sync" });
         if (v.present.has("agent_constitution")) {
           if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
-          links.push({ from: "sandboxes", to: "judge", label: "rule checks on each action (CAI)", kind: "data" });
+          links.push({ from: wid, to: "judge", label: "rule checks on each run (CAI)", kind: "data" });
         }
         agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
         if (gym && P(gym, "name") !== "shipping-warehouse") warnings.push(`Agentic RL: the kit runs the built-in shipping-warehouse gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
@@ -229,7 +235,7 @@
     files["k8s/03-node-pools.yaml"] = nodepoolsYaml(Object.values(pools));
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
-    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox" || n.id === "sandboxes"), agentic: nodes.some(n => n.id === "sandboxes") });
+    const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox"), agentic: nodes.some(n => n.id === "sandboxes") });
     files["k8s/Dockerfile"] = dockerfile();
     if (agentic) {
       // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.

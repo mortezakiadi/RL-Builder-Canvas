@@ -338,6 +338,7 @@ INFRA = [  # id, name, icon (vendor/icons/... or None for a letter badge), lette
     ("infra_job", "Job", "k8s/job.svg", "", "#326ce5", "One training stage or the evaluation: runs to the end, then stops."),
     ("infra_rayjob", "RayJob", "k8s/job.svg", "", "#028CF0", "A training stage on Ray (veRL or OpenRLHF)."),
     ("infra_deployment", "Deployment", "k8s/deploy.svg", "", "#326ce5", "A long-running server: vLLM, serving, the sandbox or the tracker."),
+    ("infra_container", "Container", "k8s/pod.svg", "", "#326ce5", "One container of a pod: the pod's containers share its network and disk."),
 ]
 
 

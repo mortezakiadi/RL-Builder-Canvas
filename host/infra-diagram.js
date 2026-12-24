@@ -429,36 +429,82 @@
     // outside AWS, AWS services
     (m.external || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_hf", o.label, 0, 140 + i * 96, [o.sub]));
     (m.aws || []).forEach((o, i) => add(o.id, TYPE_OF[o.id] || "infra_s3", o.label, 280, 140 + i * 96, [o.sub]));
-    // the cluster
+    // the cluster, drawn the way it runs: pool -> machine -> pod -> containers
     const X0 = 600, Y0 = 150;
-    const addonIds = (m.addons || []).map((o, i) => add(o.id, TYPE_OF[o.id] || "infra_automode", o.label, X0 + 30 + i * 210, Y0, [o.sub]));
+    const cpuPods = (m.nodes || []).filter(n => n.group === "cpu");
+    const kedaPod = (m.addons || []).some(o => o.id === "keda");
+    const addonList = (m.addons || []).filter(o => o.id !== "keda");   // KEDA is a pod on your CPU machines, drawn there
+    const addonIds = addonList.map((o, i) => add(o.id, TYPE_OF[o.id] || "infra_automode", o.label, X0 + 30 + i * 210, Y0, [o.sub]));
+    // The namespace is a name, not a place: its settings and identity sit in their own frame,
+    // and each pod lists the ones it uses.
     const cfgIds = (m.config || []).map((o, i) => add(o.id, TYPE_OF[o.id] || "infra_script", o.label, X0 + 50 + (i % 3) * 210, Y0 + 150 + Math.floor(i / 3) * 96, [o.sub]));
-    let y = Y0 + 150 + Math.ceil((m.config || []).length / 3) * 96 + 70;
-    const poolMembers = {}, poolNodeIds = [];
+    const cfgOf = Object.fromEntries((m.config || []).map(o => [o.id, o]));
+    const podSpec = (n) => {
+      const lines = [];
+      if (cfgOf.sa) lines.push(`runs as ServiceAccount ${cfgOf.sa.label} → the IAM role (Pod Identity)`);
+      if (cfgOf.pvc) lines.push(`settings: ConfigMap ${cfgOf.pvc.label}, as environment variables`);
+      if (cfgOf.secret && n.group === "gpu") lines.push(`secret: ${cfgOf.secret.label} (HF_TOKEN)`);
+      if (cfgOf.cm && /^w\d+$/.test(n.id)) lines.push(`script: ConfigMap ${cfgOf.cm.label}, mounted at /app`);
+      lines.push("image pulled from Amazon ECR or a public registry");
+      return lines;
+    };
+    let y = Y0 + 150 + Math.ceil((m.config || []).length / 3) * 96 + 90;
+    const poolMembers = {}, machineGroups = [], podGroups = [], poolNodeIds = [];
+    const POOL_W = 340, CH = 72;
     (m.poolList || []).forEach((p, j) => {
-      const px = X0 + 60 + j * 260, pid = add(p.id, "infra_nodepool", p.label, px, y, [p.sub, p.taint]);
-      poolNodeIds.push(pid); poolMembers[p.id] = [pid];
+      const px = X0 + 40 + j * POOL_W;
+      poolMembers[p.id] = [];
       const work = (m.nodes || []).filter(n => !["s3", "hub", "judge"].includes(n.id) && (p.gpu ? (n.group === "gpu" && (n.family || p.family) === p.family) : n.group === "cpu"));
-      work.forEach((n, k) => {
-        const info = [n.sub, ...(n.heading ? [n.heading] : []), ...(n.inside || []).flatMap(it => typeof it === "string" ? ["• " + it] : ["• " + it.t, ...(it.note ? ["  → " + it.note] : [])]),
-          ...(n.placement || []).map(t => "placement: " + t), ...(n.mounts || []).map(t => "  " + t)];
-        poolMembers[p.id].push(add(n.id, KIND_TYPE[n.kind] || "infra_job", n.label, px, y + 110 + k * 96, info));
+      const pods = [...work.map(n => ({ n })), ...(!p.gpu && kedaPod ? [{ n: { id: "keda", label: "KEDA operator", kind: "deployment", group: "cpu", sub: "namespace keda · scales the agent sandboxes on queue length",
+        containers: [{ name: "KEDA operator", sub: "reads the queue length with its own IAM role" }] } }] : [])];
+      // GPU pods each get their own machine (the trainer and a vLLM server never share one); CPU pods share a pool of machines.
+      const machines = p.gpu ? pods.map(x => [x]) : (pods.length ? [pods] : []);
+      let cy = y + 40;
+      machines.forEach((mpods, k) => {
+        const mid = `g-m-${p.id}-${k}`, mMembers = [];
+        mpods.forEach(({ n }) => {
+          const cons = n.containers && n.containers.length ? n.containers : [{ name: n.label, sub: n.sub }];
+          const ids = [];
+          cons.forEach((c, ci) => {
+            const cid = ci === 0 ? n.id : `${n.id}--c${ci}`;
+            const info = ci === 0 ? [c.sub || n.sub, ...(n.heading ? [n.heading] : []), ...(n.inside || []).flatMap(it => typeof it === "string" ? ["• " + it] : ["• " + it.t, ...(it.note ? ["  → " + it.note] : [])]),
+              "Pod spec:", ...podSpec(n).map(t => "  " + t), ...(n.placement || []).map(t => "placement: " + t), ...(n.mounts || []).map(t => "  " + t)] : [c.sub || ""];
+            add(cid, ci === 0 ? (KIND_TYPE[n.kind] || "infra_job") : "infra_container", c.name, px + 34, cy + 36 + ci * CH, info);
+            if (ci) nodes[nodes.length - 1].code = codeFor(n.id, m.files);
+            ids.push(cid);
+          });
+          podGroups.push({ id: `g-pod-${n.id}`, label: `Pod: ${n.label}`, node_ids: ids, pad: 8, color: "#326ce5",
+            info: [n.sub || "", "Each box inside is one container of this pod. They share the pod's network and its disk."] });
+          mMembers.push(...ids);
+          cy += 36 + cons.length * CH + 14;
+        });
+        const gpuWord = p.gpu ? `GPU machine ${k + 1} · ${p.type || p.family}` : "CPU machines · Auto Mode adds as many as the pods need";
+        machineGroups.push({ id: mid, label: gpuWord, node_ids: mMembers, pad: 12, color: p.gpu ? "#059669" : "#0284c7",
+          info: [p.gpu ? `One EC2 ${p.family} instance. EKS Auto Mode starts it when this pod is waiting and removes it 5 minutes after it is empty.` : "EC2 CPU instances from the general-purpose pool, shared by these pods."] });
+        poolMembers[p.id].push(...mMembers);
+        cy += 46;
       });
+      poolNodeIds.push(...poolMembers[p.id]);
     });
     const allWork = Object.values(poolMembers).flat();
     // frames, outermost first so they are drawn underneath
     const awsIds = (m.aws || []).map(o => o.id);
-    groups.push({ id: "g-cloud", label: "AWS Cloud · Region " + (m.region || "us-west-2"), node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 58, color: "#475569" });
-    groups.push({ id: "g-eks", label: "Amazon EKS cluster (Auto Mode)", node_ids: [...addonIds, ...cfgIds, ...allWork], pad: 40, color: "#ea580c" });
-    groups.push({ id: "g-ns", label: "Namespace rl-canvas", node_ids: [...cfgIds, ...allWork], pad: 22, color: "#326ce5" });
-    (m.poolList || []).forEach(p => groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 10, color: p.gpu ? "#059669" : "#0284c7", info: [p.sub, p.taint] }));
+    groups.push({ id: "g-cloud", label: "AWS Cloud · Region " + (m.region || "us-west-2"), node_ids: [...awsIds, ...addonIds, ...cfgIds, ...allWork], pad: 40, color: "#475569" });
+    groups.push({ id: "g-eks", label: "Amazon EKS cluster (Auto Mode)", node_ids: [...addonIds, ...cfgIds, ...allWork], pad: 26, color: "#ea580c" });
+    groups.push({ id: "g-ns", label: "Namespace rl-canvas: identity, settings, limits", node_ids: cfgIds, pad: 14, color: "#326ce5" });
+    (m.poolList || []).forEach(p => { if (poolMembers[p.id].length) groups.push({ id: "g-" + p.id, label: p.label, node_ids: poolMembers[p.id], pad: 16, color: p.gpu ? "#059669" : "#0284c7",
+      info: [p.sub, p.taint, "EKS Auto Mode launches this pool's machines for waiting pods and removes empty ones."] }); });
+    groups.push(...machineGroups, ...podGroups);
     const ginfo = { "g-cloud": ["Your AWS account and Region. Everything inside is created by deploy/setup.sh and deleted by deploy/teardown.sh."],
       "g-eks": ["An EKS Auto Mode cluster: AWS runs the nodes, Karpenter, the NVIDIA device plugin and the Pod Identity agent."],
-      "g-ns": ["The Kubernetes namespace rl-canvas: the pods, their settings and their permissions live here."] };
-    groups.forEach(g => { if (ginfo[g.id]) g.info = ginfo[g.id]; g.code = codeFor(g.id, m.files); });
+      "g-ns": ["The Kubernetes namespace rl-canvas is a name that the pods, their settings and their permissions share. It is not a place: its pods run on the machines below, and each pod lists the settings it uses."] };
+    groups.forEach(g => { if (ginfo[g.id]) g.info = ginfo[g.id]; g.code = g.code || codeFor(g.id, m.files); });
+    // Lines that the nesting now shows (machines launched by Auto Mode, images, settings mounted into every pod,
+    // the bucket reached by every pod) are listed inside each pod instead of drawn.
+    const SHOWN_BY_NESTING = new Set(["karpenter>pools", "ecr>pools", "cm>workloads", "secret>workloads", "pvc>workloads", "s3>workloads"]);
     // connections
     const have = new Set(nodes.map(n => n.id)), seen = new Set(), legend = [];
-    [...(m.infraLinks || []), ...(m.links || [])].forEach(l => {
+    [...(m.infraLinks || []).filter(l => !SHOWN_BY_NESTING.has(l.from + ">" + l.to)), ...(m.links || [])].forEach(l => {
       const ends = (id) => id === "pools" || id === "workloads" ? poolNodeIds : (have.has(id) ? [id] : []);
       ends(l.from).forEach(a => ends(l.to).forEach(b => {
         if (a === b) return;
@@ -471,8 +517,7 @@
     });
     // Put connected parts close together: inside each row or column of slots, swap two parts
     // whenever that makes the lines shorter, until no swap helps. Parts stay in their frames.
-    const slotGroups = [(m.external || []).map(o => o.id), (m.aws || []).map(o => o.id), addonIds, cfgIds,
-      ...Object.values(poolMembers).map(list => list.slice(1))].filter(g => g.length > 1);
+    const slotGroups = [(m.external || []).map(o => o.id), (m.aws || []).map(o => o.id), addonIds, cfgIds].filter(g => g.length > 1);
     const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
     const lineLength = () => edges.reduce((acc, e) => { const a = byId[e.source.node], b = byId[e.target.node];
       return acc + Math.abs(a.x - b.x) + Math.abs(a.y - b.y); }, 0);
@@ -488,9 +533,13 @@
     }
     // what you arranged before
     const L = layout || {};
-    nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) ["x", "y", "label", "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
+    const keepXY = L.v === 2;   // positions saved before the nested drawing would pull parts out of their machines
+    nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y"] : []), "label", "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });
     edges.forEach((e, i) => { const s = (L.edges || {})[e.id]; if (!s) return;
-      const { id, source, target, ...rest } = s; Object.assign(e, rest);
+      const { id, source, target, ...rest } = s;
+      if (!keepXY) { delete rest.waypoints; delete rest.waypoint; delete rest.user_routed; }
+      Object.assign(e, rest);
+      if (!keepXY) return;
       ["side", "side_user", "along"].forEach(k => { if (source && source[k] !== undefined) e.source[k] = source[k]; if (target && target[k] !== undefined) e.target[k] = target[k]; }); });
     groups.forEach(g => { const s = (L.groups || {})[g.id]; if (s) ["label", "color", "label_pos", "label_at", "grow"].forEach(k => { if (s[k] !== undefined) g[k] = s[k]; }); });
     const nameOf = Object.fromEntries(nodes.map(n => [n.id, n.label]));
@@ -499,7 +548,7 @@
   }
   // What to keep from the canvas after you arranged it.
   function layoutOf(doc) {
-    const out = { nodes: {}, edges: {}, groups: {} };
+    const out = { v: 2, nodes: {}, edges: {}, groups: {} };
     (doc.nodes || []).forEach(n => { out.nodes[n.id] = { x: n.x, y: n.y, label: n.label, color: n.color, text_style: n.text_style }; });
     (doc.edges || []).forEach(e => { out.edges[e.id] = JSON.parse(JSON.stringify(e)); });
     (doc.groups || []).forEach(g => { out.groups[g.id] = { label: g.label, color: g.color, label_pos: g.label_pos, label_at: g.label_at, grow: g.grow }; });

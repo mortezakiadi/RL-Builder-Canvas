@@ -527,5 +527,28 @@
   "is_container": false,
   "params": [],
   "infra": true
+ },
+ {
+  "id": "infra_container",
+  "display_name": "Container",
+  "category": "Infrastructure",
+  "description": "One container of a pod: the pod's containers share its network and disk.",
+  "icon": "icons/infra_container.svg",
+  "ports": [
+   {
+    "name": "in_a",
+    "direction": "in",
+    "port_type": "infra"
+   },
+   {
+    "name": "out_a",
+    "direction": "out",
+    "port_type": "infra"
+   }
+  ],
+  "related": [],
+  "is_container": false,
+  "params": [],
+  "infra": true
  }
 ]

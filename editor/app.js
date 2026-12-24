@@ -352,7 +352,9 @@
     if (!members.length) return null;
     const xs = [], ys = [];
     if (depth < 6) (design.groups || []).forEach(g2 => {
-      if (g2 === gr || !(g2.node_ids || []).length || g2.node_ids.length >= ids.size || !g2.node_ids.every(id => ids.has(id))) return;
+      // A box drawn after this one with the same or fewer parts, all of them inside this one, is nested in it.
+      const all = design.groups || [], later = all.indexOf(g2) > all.indexOf(gr);
+      if (g2 === gr || !(g2.node_ids || []).length || g2.node_ids.length > ids.size || (g2.node_ids.length === ids.size && !later) || !g2.node_ids.every(id => ids.has(id))) return;
       const b2 = groupBounds(g2, depth + 1); if (!b2) return;
       xs.push(b2.minX - 4, b2.maxX + 4); ys.push(b2.minY - 16, b2.maxY + 4);
     });
@@ -424,7 +426,7 @@
       const w = screenToWorld(ev.clientX, ev.clientY);
       const d = { top: Math.abs(w.y - b.minY), bottom: Math.abs(w.y - b.maxY), left: Math.abs(w.x - b.minX), right: Math.abs(w.x - b.maxX) };
       const edge = Object.keys(d).reduce((a, k) => (d[k] < d[a] ? k : a), "top");
-      const chipW = Math.min(200, 14 + (gr.label || "×N Layers").length * 7);
+      const chipW = Math.min(420, 14 + (gr.label || "×N Layers").length * 6.6);
       const t = (edge === "top" || edge === "bottom")
         ? (w.x - chipW / 2 - b.minX - 10) / Math.max(1, b.maxX - b.minX - 20 - chipW)
         : (w.y - 11 - b.minY - 10) / Math.max(1, b.maxY - b.minY - 42);
@@ -446,7 +448,7 @@
       g.appendChild(box);
       // Title chip (top-left) — the clickable handle for selecting the group.
       const label = gr.label || "×N Layers";
-      const chipW = Math.min(200, 14 + label.length * 7);
+      const chipW = Math.min(420, 14 + label.length * 6.6);
       // The title sits where the user dragged it: on any of the four edges, anywhere along it.
       const [cx0, cy0] = chipXY(gr, b, chipW);
       // The dashed border itself is the handle that moves the whole box.

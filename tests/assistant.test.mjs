@@ -455,3 +455,18 @@ test("agentic RL: the incident-investigation pipeline is wired, its boxes open, 
   assert.ok(!v.issues.some(i => i.rule_id === "no_gvisor_on_auto_mode"), "Nitro Sandbox is the default, so no gVisor warning");
   assert.ok(!v.issues.some(i => ["runner_not_used", "gym_without_runner", "agentic_needs_verl", "no_eval"].includes(i.rule_id)));
 });
+test("a Gym part named webarena or agentbench adds its containers and gym.sh to the deployment kit", () => {
+  const I = require("../host/infra.js");
+  const gyms = JSON.parse(readFileSync(new URL("../seed-data/catalog.json", import.meta.url))).gyms;
+  for (const [name, kinds] of [["webarena", 8], ["agentbench", 4]]) {
+    const gr = fromPattern("pattern_agentic_incident_rca");
+    gr.nodes.find(n => n.type_id === "gym_environment").params.name = name;
+    const m = I.build(gr, { ...cat, seedGyms: gyms });
+    assert.ok(m.files["deploy/gym.sh"], `${name}: gym.sh`);
+    assert.equal((m.files[`gyms/${name}/k8s.yaml`].match(/^kind: /gm) || []).length, kinds, `${name}: objects`);
+    assert.match(m.files["deploy/common.sh"], new RegExp(`^IMAGES=".*rl-canvas-${name}-`, "m"), `${name}: teardown deletes its images`);
+    assert.ok(m.nodes.some(n => n.id.startsWith(`gym-${name}`)), `${name}: drawn in the Infrastructure view`);
+  }
+  const plain = I.build(fromPattern("pattern_agentic_incident_rca"), { ...cat, seedGyms: gyms });
+  assert.ok(!plain.files["deploy/gym.sh"], "the incident gym needs no gym.sh");
+});

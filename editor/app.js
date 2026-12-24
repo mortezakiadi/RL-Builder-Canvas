@@ -3151,6 +3151,7 @@
   // left then right, and take the first place that covers none of the lit parts (or the one covering least).
   function placeHighlightLabel() {
     const el = $("hl-label"), wrap = $("canvas-wrap"); if (!el || el.hidden || !wrap) return;
+    if (hlSpot) return;   // the person moved the box: it stays where they put it
     const W = wrap.getBoundingClientRect(), lit = [...svg.querySelectorAll(".node.hl")].map(n => n.getBoundingClientRect());
     const w = el.offsetWidth, h = el.offsetHeight, m = 12;
     const xs = [(W.width - w) / 2, W.width - w - m, m], ys = [52, W.height - h - m, (W.height - h) / 2];
@@ -3180,20 +3181,51 @@
       layer.appendChild(path);
     });
   }
+  // Names in the box's text get their own look, so they stand out from the sentence: Kubernetes and
+  // AWS names (rl-trainer, rl-canvas-pods-...), file paths (deploy/setup.sh) and quoted commands.
+  function hlMark(t) {
+    const names = (x) => x.replace(/(^|[\s(“"])((?:rl-|webarena-|agentbench-)[a-z0-9-]*[a-z0-9]|(?:k8s|deploy|agentic|gyms|seed-data)\/[\w./-]*\w|[\w-]+\.(?:yaml|sh|py|json))(?=[\s).,;:”"]|$)/g, (m0, pre, name) => `${pre}<code class="hl-name">${name}</code>`);
+    // A quoted command is shown whole as one command; the names around it are marked.
+    return escapeHtml(t).split(/("(?:aws|kubectl|docker) [^"]+")/).map((part, k) => k % 2 ? `<code class="hl-cmd">${part.slice(1, -1)}</code>` : names(part)).join("");
+  }
+
+  let hlSpot = null;   // where the person dragged the orange box to, kept while the page is open
   function updateHighlightLabel() {
     let el = $("hl-label");
-    if (!el) { el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el); }
+    if (!el) {
+      el = document.createElement("div"); el.id = "hl-label"; el.className = "hl-label"; $("canvas-wrap").appendChild(el);
+      // Drag the box anywhere over the canvas (not by its Stop button). The spot is kept for the next one.
+      el.addEventListener("mousedown", (ev) => {
+        if (ev.target.closest("button")) return;
+        ev.preventDefault(); ev.stopPropagation();
+        const wrap = $("canvas-wrap").getBoundingClientRect(), r = el.getBoundingClientRect();
+        const dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+        el.classList.add("moved"); el.style.cursor = "grabbing";
+        const mv = (e2) => {
+          const x = Math.min(Math.max(0, e2.clientX - wrap.left - dx), wrap.width - r.width), y = Math.min(Math.max(0, e2.clientY - wrap.top - dy), wrap.height - 30);
+          hlSpot = { x, y }; el.style.left = x + "px"; el.style.top = y + "px";
+        };
+        const up = () => { el.style.cursor = ""; window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+      });
+    }
+    el.title = "Drag to move this box out of the way";
+    if (hlSpot) { el.classList.add("moved"); el.style.left = hlSpot.x + "px"; el.style.top = hlSpot.y + "px"; }
     el.hidden = !highlight;
     if (highlight) {
       let notes = (highlight.notes || []).filter(Boolean); const st = highlight.story;
-      // One line lit up: say why it exists (the design reason) and where it is made.
+      // One line lit up: name its two ends, then say why it exists (the design reason) and where it is made.
+      let head = "";
       if (!notes.length && highlight.edgeIds && highlight.edgeIds.size === 1) {
         const ed = design.edges.find(x => highlight.edgeIds.has(x.id));
-        if (ed) notes = [ed.why ? "Why: " + ed.why : "", ed.note || ""].filter(Boolean);
+        if (ed) {
+          notes = [ed.why ? "Why: " + ed.why : "", ed.note || ""].filter(Boolean);
+          head = `<div class="hl-head">${/^\d+$/.test(String(ed.label || "")) ? `Line ${escapeHtml(ed.label)} · ` : ""}${escapeHtml(nodeName(ed.source.node))} → ${escapeHtml(nodeName(ed.target.node))}</div>`;
+        }
       }
       el.innerHTML = st && st.steps.length
         ? `<div><b>${escapeHtml(st.title)}</b><ol class="hl-notes">${st.steps.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ol><div class="hl-src">The orange lines on the canvas show this path. You clicked: “${escapeHtml(highlight.label)}”</div></div> <button class="tb" id="hl-stop">Stop</button>`
-        : `<div><b>Showing: ${escapeHtml(highlight.label || "on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
+        : `<div>${head}<b>${hlMark(highlight.label || "Lit up on the canvas")}</b>${notes.length ? `<ul class="hl-notes">${notes.map(n => `<li>${hlMark(n)}</li>`).join("")}</ul>` : ""}</div> <button class="tb" id="hl-stop">Stop</button>`;
       $("hl-stop").onclick = () => { highlight = null; render(); updateHighlightLabel(); };
     }
   }

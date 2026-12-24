@@ -183,7 +183,7 @@
           links.push({ from: wid, to: "judge", label: "rule checks on each run (CAI)", kind: "data" });
         }
         agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
-        if (gym && P(gym, "name") !== "incident-investigation") warnings.push(`Agentic RL: the kit runs the built-in incident-investigation gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
+        if (gym && P(gym, "name") !== "incident-investigation" && !((cat && cat.seedGyms) || {})[P(gym, "name")]) warnings.push(`Agentic RL: the kit runs the built-in incident-investigation gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
         const kver = String(((settings || {}).project || {}).k8s_version || "1.36").split(".").map(Number);
         if (nitro && (kver[0] < 1 || (kver[0] === 1 && kver[1] < 36))) warnings.push(`Agentic RL: Nitro Sandboxes need Kubernetes 1.36 or later; this project asks for ${((settings || {}).project || {}).k8s_version}. Set Kubernetes to 1.36 in the project settings.`);
         if (box && /gVisor|Firecracker/.test(P(box, "isolation"))) warnings.push("Agentic RL: EKS Auto Mode nodes cannot run gVisor or your own Firecracker, so each try runs in a Nitro Sandbox instead, the microVM isolation built into Auto Mode.");
@@ -217,6 +217,28 @@
       if (b === "Weights & Biases") nodes.push({ id: "tracker", kind: "external", label: "Weights & Biases", sub: "hosted; API key in a Secret", group: "external" });
       else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu", say: `A Deployment that keeps one ${b} server running on a CPU machine, so every job sends its training curves to one place you can open in a browser.` }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
       recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "metrics", kind: "metric" }));
+    }
+    // A public gym (WebArena, AgentBench) named in a Gym part: the kit builds its containers and runs them in the namespace.
+    const gymNode = v.nodes.find(n => n.type_id === "gym_environment" && cat && cat.seedGyms && cat.seedGyms[P(n, "name")]);
+    const gymName = gymNode ? P(gymNode, "name") : "", gymSpec = gymName ? cat.seedGyms[gymName] : null;
+    if (gymSpec) {
+      // One pod per Deployment, as the kit runs them: a pod per website, or the controller pod and one pod per worker.
+      const pods = gymName === "webarena"
+        ? gymSpec.sites.map(x => ({ id: `gym-webarena-${x.name}`, label: `WebArena ${x.name} site`, sub: `Deployment + Service · port ${x.port} · CPU`,
+            say: `A Deployment that runs the WebArena ${x.name} website from the WebArena team's own image, behind a Service at http://webarena-${x.name}:${x.port}, which is the address the agent's browser opens. The site keeps its data inside its container, so restarting the pod puts it back to the starting state.`,
+            containers: [{ name: `${x.name} website`, sub: `${x.image}, port ${x.container_port}` }] }))
+        : [{ id: "gym-agentbench-controller", label: "AgentBench controller", sub: `Deployment + Service · port ${gymSpec.controller.port} · CPU`,
+            say: `A Deployment that runs the AgentBench controller with Redis beside it in the same pod, behind a Service at http://agentbench-controller:${gymSpec.controller.port}. The controller hands each task to a worker for its environment.`,
+            containers: [{ name: "AgentBench controller", sub: "hands out tasks" }, { name: "redis", sub: "the controller's task store" }] },
+          ...gymSpec.workers.map(w => ({ id: `gym-agentbench-${w.name}`, label: `AgentBench ${w.name} worker`, sub: "Deployment · CPU",
+            say: `A Deployment that runs the ${w.name} task worker. It registers with the controller, runs that environment's tasks and checks each result.`,
+            containers: [{ name: `${w.name} worker`, sub: w.task }] }))];
+      pods.forEach(pd => nodes.push({ ...pd, kind: "deployment", group: "cpu" }));
+      const agentEnd = nodes.some(n => n.id === "sandboxes") ? "sandboxes--c2" : null;   // the agent harness container of each try
+      if (agentEnd) (gymName === "webarena" ? pods : pods.slice(0, 1)).forEach(pd => links.push({ from: agentEnd, to: pd.id, label: gymName === "webarena" ? "the agent's browser opens this site" : "the agent asks for tasks and sends its actions", kind: "data" }));
+      if (gymName === "agentbench") pods.slice(1).forEach(pd => links.push({ from: pd.id, to: "gym-agentbench-controller", label: "registers and takes tasks", kind: "control" }));
+      Object.assign(files, gymKit(gymName, gymSpec));
+      warnings.push(`Gym ${gymName}: deploy/gym.sh builds its images into your Amazon ECR and runs it in the cluster (after setup.sh: deploy/gym.sh build, then deploy/gym.sh up). ${gymSpec.not_included} The agent harness still needs tools that drive ${gymName === "webarena" ? "a browser on these sites" : "the AgentBench controller"}; the kit's own agent only talks to the incident gym.`);
     }
     const evals = v.nodes.filter(n => ["benchmark_eval", "win_rate_eval", "safety_eval", "final_checker", "custom_eval"].includes(n.type_id));
     if (evals.length && lastCkpt) {
@@ -271,6 +293,7 @@
       if (!(cat && cat.agentKit)) warnings.push("Agentic RL: the agentic kit files could not be loaded; reload the page.");
     }
     Object.assign(files, deployKit(recipe, Object.values(pools), !agentic && !!(evals.length && lastCkpt && evals.some(e => e.type_id === "custom_eval")), !agentic && !!(serve && lastCkpt), settings, agentic));
+    if (gymSpec && files["deploy/common.sh"]) files["deploy/common.sh"] = files["deploy/common.sh"].replace(/^IMAGES="([^"]*)"$/m, (m0, x) => `IMAGES="${x} ${gymRepos(gymName, gymSpec).join(" ")}"   # the gym's images are deleted by teardown.sh too`);
     files["k8s/README.md"] = readme(Object.keys(files).filter(f => f.startsWith("k8s/")).sort(), warnings);
     const ordered = Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]]));
     const minVcpu = { g6: 4, g5: 4, g6e: 8, p4de: 96, p5: 192, p5e: 192 };
@@ -1014,6 +1037,135 @@ RUN pip install --no-cache-dir "trl[peft]==1.20.0" "datasets>=3" accelerate boto
 WORKDIR /work
 ENTRYPOINT []
 `;
+  }
+  // ---------------------------------------------------------------- public gyms (WebArena, AgentBench)
+  // Image names, ports and set-up commands come from each project's own instructions, recorded in
+  // seed-data/catalog.json with the commit they were read from.
+  function gymRepos(name, g) {
+    return name === "webarena" ? g.sites.map(x => `rl-canvas-webarena-${x.name}`) : ["controller", "redis", ...g.workers.map(x => x.name)].map(x => `rl-canvas-agentbench-${x}`);
+  }
+  function gymKit(name, g) {
+    const F = {}, img = (x) => `YOUR_REGISTRY/rl-canvas-${name}-${x}:v1`;
+    const dep = (app, containers) => `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${app}
+  namespace: ${NS}
+  labels: { app: ${app}, gym: ${name} }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ${app} } }
+  template:
+    metadata: { labels: { app: ${app}, gym: ${name} } }
+    spec:
+      automountServiceAccountToken: false   # the gym needs no AWS or Kubernetes access
+      containers:
+${containers}---
+`;
+    const svc = (app, port, target) => `apiVersion: v1
+kind: Service
+metadata:
+  name: ${app}
+  namespace: ${NS}
+  labels: { gym: ${name} }
+spec:
+  selector: { app: ${app} }
+  ports: [{ port: ${port}, targetPort: ${target} }]
+---
+`;
+    const res = (cpu, mem) => `          resources: { requests: { cpu: "${cpu}", memory: ${mem} }, limits: { memory: ${mem} } }\n`;
+    let yaml = header(`The ${name} gym: its containers, each reachable inside the namespace by its Service name`);
+    const build = [], up = [];
+    if (name === "webarena") {
+      g.sites.forEach(x => {
+        const app = `webarena-${x.name}`;
+        const cmd = x.gitlab ? `          command: ["/bin/sh", "-c"]
+          # GitLab must know the address the agent uses; the WebArena README sets it the same way after start.
+          args: ["sed -i \\"s|^external_url.*|external_url 'http://${app}:${x.port}'|\\" /etc/gitlab/gitlab.rb && exec /opt/gitlab/embedded/bin/runsvdir-start"]
+` : "";
+        yaml += dep(app, `        - name: site
+          image: ${img(x.name)}
+${cmd}          ports: [{ containerPort: ${x.container_port} }]
+${res(x.cpu, x.memory)}`) + svc(app, x.port, x.container_port);
+        build.push(`fetch_site ${x.name} ${x.image} ${x.tar}`);
+        const ex = `kubectl -n ${NS} exec deploy/${app} --`;
+        if (x.magento) {
+          up.push(`ready ${app}   # then give the shop its own address, as the WebArena README does`,
+            `${ex} /var/www/magento2/bin/magento setup:store-config:set --base-url="http://${app}:${x.port}"`,
+            `${ex} mysql -u magentouser -pMyPassword magentodb -e 'UPDATE core_config_data SET value="http://${app}:${x.port}/" WHERE path = "web/secure/base_url";'`);
+          if (x.name === "shopping-admin") up.push(`${ex} php /var/www/magento2/bin/magento config:set admin/security/password_is_forced 0`, `${ex} php /var/www/magento2/bin/magento config:set admin/security/password_lifetime 0`);
+          up.push(`${ex} /var/www/magento2/bin/magento cache:flush`);
+        } else if (x.gitlab) up.push(`ready ${app}; echo "  GitLab needs about 5 more minutes to start"; sleep 300`, `${ex} gitlab-ctl reconfigure`);
+        else up.push(`ready ${app}`);
+      });
+    } else {
+      const c = g.controller, r = g.redis;
+      yaml += dep("agentbench-controller", `        - name: controller
+          image: ${img("controller")}
+          args: ["controller"]
+          ports: [{ containerPort: ${c.port} }]
+${res("1", "2Gi")}        - name: redis   # the controller expects Redis on localhost, as in the project's compose file
+          image: ${img("redis")}
+          ports: [{ containerPort: ${r.port} }]
+${res("0.5", "1Gi")}`) + svc("agentbench-controller", c.port, c.port);
+      build.push(`mirror controller ${c.image}`, `mirror redis ${r.image}`);
+      g.workers.forEach(w => {
+        yaml += dep(`agentbench-${w.name}`, `        - name: worker
+          image: ${img(w.name)}
+          args: ["--controller", "http://agentbench-controller:${c.port}/api", "${w.task}"]
+${res(w.cpu, w.memory)}`);
+        build.push(`build_worker ${w.name} ${w.dockerfile}`);
+      });
+      up.push(`kubectl -n ${NS} rollout status deploy -l gym=${name} --timeout=20m`);
+    }
+    F[`gyms/${name}/k8s.yaml`] = yaml;
+    const helpers = name === "webarena" ? `fetch_site() {  # name, image, tar URL (from the WebArena README, commit ${g.commit})
+  [ -f "$G/$2.tar" ] || curl -fL -o "$G/$2.tar" "$3"
+  docker load --input "$G/$2.tar"
+  push "$2" "rl-canvas-webarena-$1"
+}
+ready() { kubectl -n ${NS} rollout status deploy/$1 --timeout=20m; sleep 30; }` : `mirror() {  # name, public image
+  docker pull --platform linux/amd64 "$2" && push "$2" "rl-canvas-agentbench-$1"
+}
+build_worker() {  # name, Dockerfile (paths from extra/docker-compose.yml, commit ${g.commit})
+  [ -d "$G/src" ] || { git clone https://github.com/THUDM/AgentBench "$G/src" && git -C "$G/src" checkout ${g.commit}; }
+  docker build --platform linux/amd64 -t "agentbench-$1" -f "$G/src/$2" "$G/src" && push "agentbench-$1" "rl-canvas-agentbench-$1"
+}`;
+    F["deploy/gym.sh"] = `#!/usr/bin/env bash
+# The ${name} gym: build its images into your Amazon ECR, run them in the cluster, reset or remove them.
+#   deploy/gym.sh build   needs Docker on this computer${name === "webarena" ? "; downloads the website images the WebArena team hosts (tens of GB)" : "; clones AgentBench at the pinned commit"}
+#   deploy/gym.sh up      after setup.sh: starts the containers and waits until they are ready
+#   deploy/gym.sh reset   puts the gym back to its starting state (restarts the pods)
+#   deploy/gym.sh down    removes the gym from the cluster (teardown.sh also deletes its images)
+source "$(dirname "$0")/common.sh"
+G="$STATE/gym-${name}"; mkdir -p "$G"
+push() {  # tag a local image into Amazon ECR and push it
+  aws ecr describe-repositories --repository-names "$2" >/dev/null 2>&1 || aws ecr create-repository --repository-name "$2" --tags Key=created-by,Value=rl-post-training-canvas >/dev/null
+  docker tag "$1" "$REGISTRY/$2:$IMAGE_TAG" && docker push "$REGISTRY/$2:$IMAGE_TAG"
+}
+${helpers}
+manifest() { sed -e "s|YOUR_REGISTRY|$REGISTRY|g" "$ROOT/gyms/${name}/k8s.yaml"; }
+case "\${1:-}" in
+  build)
+    aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+${build.map(l => "    " + l).join("\n")}
+    ;;
+  up)
+    manifest | kubectl apply -f -
+${up.map(l => "    " + l).join("\n")}
+    echo "The ${name} gym is running in namespace ${NS}."
+    ;;
+  reset)
+    kubectl -n ${NS} rollout restart deploy -l gym=${name}
+    "$0" up
+    ;;
+  down)
+    manifest | kubectl delete --ignore-not-found -f -
+    ;;
+  *) echo "usage: deploy/gym.sh build | up | reset | down"; exit 1 ;;
+esac
+`;
+    return F;
   }
   function readme(names, warnings) {
     return `# Deploy this pipeline on Amazon EKS

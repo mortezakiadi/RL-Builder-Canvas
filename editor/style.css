@@ -406,3 +406,13 @@ path.edge.flowing.rev { animation-direction: reverse; }
 
 /* the kind of a part, under its name (Infrastructure view) */
 .kind-label { font-size: 9.5px; fill: #64748b; font-weight: 600; letter-spacing: .02em; pointer-events: none; }
+
+/* the orange "Showing" box can be dragged out of the way */
+.hl-label { cursor: grab; user-select: none; }
+.hl-label.moved { transform: none; }
+.hl-label .tb { cursor: pointer; }
+
+/* names inside the orange box: monospace on a dark chip so they read apart from the sentence */
+.hl-label .hl-head { font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; opacity: .75; margin-bottom: 2px; }
+.hl-label code.hl-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: #1e293b; color: #fde68a; padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+.hl-label code.hl-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: #1e293b; color: #a5f3fc; padding: 1px 4px; border-radius: 4px; }

@@ -768,6 +768,7 @@
         tt.textContent = "Needs: " + missing.map(p => p.label || p.name.replace(/^in_/, "") + " (" + p.port_type + ")").join(", ");
         bt.appendChild(tt); g.appendChild(bt);
       }
+      g.dataset.nid = node.id;
       nodesLayer.appendChild(g);
     });
   }
@@ -1122,49 +1123,22 @@
   }
   // ---- links no line shows: what a pod uses, drawn while the pointer rests on it ----
   let assocTimer = null;
-  function hideAssoc() { const l = $("assoc-layer"); if (l) l.remove(); const t = $("assoc-tip"); if (t) t.remove(); }
+  function hideAssoc() {
+    const l = $("assoc-layer"); if (l) l.remove(); const t = $("assoc-tip"); if (t) t.remove();
+    nodesLayer.querySelectorAll(".assoc-me, .assoc-on, .assoc-dim").forEach(g => g.classList.remove("assoc-me", "assoc-on", "assoc-dim"));
+    edgesLayer.classList.remove("assoc-dim-lines");
+  }
   function showAssoc(node) {
     hideAssoc();
     const pairs = node.uses ? node.uses.map(u => [node, nodeById(u.to), u.how]).filter(p => p[1])
       : design.nodes.filter(o => (o.uses || []).some(u => u.to === node.id)).map(o => [o, node, o.uses.find(u => u.to === node.id).how]);
     if (!pairs.length) return;
     const NS = svg.namespaceURI, layer = document.createElementNS(NS, "g"); layer.id = "assoc-layer"; vp.appendChild(layer);
-    const box = (n) => ({ x: n.x, y: n.y, w: NODE_W, h: cardH(n) });
-    const all = design.nodes.map(box);
-    // The lines already drawn, as straight segments, so a hover line can avoid crossing them.
-    const segs = [];
-    edgesLayer.querySelectorAll("path.edge").forEach(pth => {
-      const nums = (pth.getAttribute("d") || "").match(/-?\d+(\.\d+)?/g) || [];
-      for (let k = 0; k + 3 < nums.length; k += 2) segs.push([+nums[k], +nums[k + 1], +nums[k + 2], +nums[k + 3]]);
-    });
-    const crosses = (d) => {
-      const n = (d.match(/-?\d+(\.\d+)?/g) || []).map(Number); let c = 0;
-      for (let k = 0; k + 3 < n.length; k += 2) {
-        const [x1, y1, x2, y2] = [n[k], n[k + 1], n[k + 2], n[k + 3]];
-        segs.forEach(([u1, v1, u2, v2]) => {
-          const h1 = y1 === y2, h2 = v1 === v2; if (h1 === h2) return;   // only a horizontal against a vertical can cross
-          const [hx1, hx2, hy] = h1 ? [Math.min(x1, x2), Math.max(x1, x2), y1] : [Math.min(u1, u2), Math.max(u1, u2), v1];
-          const [vy1, vy2, vx] = h1 ? [Math.min(v1, v2), Math.max(v1, v2), u1] : [Math.min(y1, y2), Math.max(y1, y2), x1];
-          if (vx > hx1 + 1 && vx < hx2 - 1 && hy > vy1 + 1 && hy < vy2 - 1) c++;
-        });
-      }
-      return c;
-    };
-    const anchor = (n, side) => ({ x: n.x + (side === "left" ? 0 : side === "right" ? NODE_W : NODE_W / 2), y: n.y + (side === "top" ? 0 : side === "bottom" ? cardH(n) : cardH(n) / 2), side });
-    const SIDES = ["left", "right", "top", "bottom"];
-    const saveBoxes = routePath.boxes; routePath.boxes = all;
-    // Each pair: try every side of both ends and keep the route that is short, passes under no part
-    // and crosses the fewest existing lines.
-    pairs.forEach(([pod, obj]) => {
-      let best = null;
-      SIDES.forEach(sa => SIDES.forEach(sb => {
-        const r = orthoRoute(anchor(pod, sa), anchor(obj, sb), sa, sb, box(pod), box(obj));
-        const sc = r.score + crosses(r.d) * 120;
-        if (!best || sc < best.sc) best = { d: r.d, sc };
-      }));
-      const path = document.createElementNS(NS, "path"); path.setAttribute("d", best.d); path.setAttribute("class", "assoc-line"); layer.appendChild(path);
-    });
-    routePath.boxes = saveBoxes;
+    const all = design.nodes.map(n => ({ x: n.x, y: n.y, w: NODE_W, h: cardH(n) }));
+    // No lines: the hovered part and the parts it is linked to light up, everything else fades.
+    const related = new Set([node.id, ...pairs.flatMap(p => [p[0].id, p[1].id])]);
+    nodesLayer.querySelectorAll(".node").forEach(g => g.classList.add(related.has(g.dataset.nid) ? (g.dataset.nid === node.id ? "assoc-me" : "assoc-on") : "assoc-dim"));
+    edgesLayer.classList.add("assoc-dim-lines");
     // One label per object, under its card (above it when a part sits right below), never on the lines.
     const labelFor = new Map(), placedAssoc = [];
     pairs.forEach(([pod, obj, how]) => { const key = obj.id; if (!labelFor.has(key)) labelFor.set(key, { obj, hows: new Set() }); labelFor.get(key).hows.add(how); });
@@ -1179,8 +1153,8 @@
       layer.appendChild(text(cx, y + 12.5, t, "assoc-txt", "middle"));
     });
     const tip = document.createElement("div"); tip.id = "assoc-tip"; tip.className = "assoc-tip";
-    tip.textContent = node.uses ? `${node.label} uses ${pairs.length} object${pairs.length > 1 ? "s" : ""} of the namespace. No line shows this: it is in the pod's manifest.`
-      : `${pairs.length} pod${pairs.length > 1 ? "s" : ""} use${pairs.length > 1 ? "" : "s"} ${node.label}: ${pairs.map(p => p[0].label).join(", ")}.`;
+    tip.textContent = node.uses ? `${node.label} uses the ${pairs.length} lit object${pairs.length > 1 ? "s" : ""} of the namespace. No line shows this; it is written in the pod's manifest.`
+      : `${pairs.length} lit pod${pairs.length > 1 ? "s" : ""} use${pairs.length > 1 ? "" : "s"} ${node.label}: ${pairs.map(p => p[0].label).join(", ")}.`;
     $("canvas-wrap").appendChild(tip);
   }
   // ---- tagged lines: a line cut into two numbered stubs, to clear busy areas ----

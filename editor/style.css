@@ -425,3 +425,9 @@ path.edge.flowing.rev { animation-direction: reverse; }
 
 .hl-label a.hl-line, .hl-label a.hl-where { color: #1e3a8a; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .hl-label a.hl-file { text-decoration: none; cursor: pointer; } .hl-label a.hl-file code { text-decoration: underline; }
+
+/* hovering a pod or a namespace object: the linked parts light up, the rest fades (no lines) */
+.node.assoc-me .body { stroke: #7c3aed !important; stroke-width: 3px !important; filter: drop-shadow(0 0 8px rgba(124,58,237,.55)); }
+.node.assoc-on .body { stroke: #a78bfa !important; stroke-width: 2.5px !important; filter: drop-shadow(0 0 6px rgba(167,139,250,.6)); }
+.node.assoc-dim { opacity: .3; transition: opacity .2s; }
+.assoc-dim-lines { opacity: .25; transition: opacity .2s; }

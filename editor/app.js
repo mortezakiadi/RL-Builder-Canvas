@@ -1102,6 +1102,8 @@
     };
     let best = null, bc = Infinity;
     SIDE_PAIRS.forEach(pair => { const c = cost(pair); if (c < bc) { bc = c; best = pair; } });
+    // An add-on sitting under the part it plugs into rises straight up into it.
+    if (e.target.port === "in_addons" && s.y >= t.y + nodeH(t) && cost(["top", "bottom"]) < Infinity) { best = ["top", "bottom"]; bc = cost(best); }
     if (!best) best = ["right", "left"];
     const cur = autoPick.get(e);
     if (cur && cost(cur) <= bc + 150) best = cur;
@@ -2381,6 +2383,9 @@
 
   // ---- auto layout: left-to-right flow with forks, merges, loops and add-on satellites ----
   const COL_GAP = 90, ROW_GAP = 34;
+  // Add-ons (framework, project code, GPUs) sit in a row under the part they plug into, with room
+  // between them and above them so their lines rise straight into it instead of bunching up.
+  const SAT_GAP_X = 70, SAT_GAP_Y = 120;
   function nodeH(n) { return NODE_H + (runResults[n.id] ? 38 : 0) + boxHeight(n); }
   function isAddonEdge(e) { return e.target.port === "in_addons"; }
   // Lay out the given nodes; returns the height used. (ox, oy) is the top-left corner.
@@ -2421,7 +2426,7 @@
       for (let r = maxR - 1; r >= 0; r--) { layers[r].sort((x, y) => bary(x, succs) - bary(y, succs)); setPos(); }
     }
     // Heights include the open box and the add-ons hanging underneath.
-    const satH = (id) => { const sats = Object.keys(satOf).filter(s => satOf[s] === id); return sats.length ? 22 + NODE_H : 0; };
+    const satH = (id) => { const sats = Object.keys(satOf).filter(s => satOf[s] === id); return sats.length ? SAT_GAP_Y + NODE_H : 0; };
     const blockH = (id) => nodeH(nodeById(id)) + satH(id);
     // Vertical position: centre each node on the parts it connects to, then push apart so nothing overlaps.
     const y = {};
@@ -2442,7 +2447,7 @@
     const colX = []; let cx = ox;
     for (let r = 0; r <= maxR; r++) {
       const wide = Math.max(1, ...layers[r].map(satCount));
-      const extra = (wide - 1) * (NODE_W + 16);
+      const extra = (wide - 1) * (NODE_W + SAT_GAP_X);
       colX[r] = cx + extra / 2; cx += NODE_W + COL_GAP + extra;
     }
     main.forEach(id => { const n = nodeById(id); n.x = Math.round(colX[rank[id]]); n.y = Math.round(oy + y[id] - minY); });
@@ -2451,7 +2456,7 @@
     Object.keys(satOf).forEach(s => {
       const t = nodeById(satOf[s]), n = nodeById(s); const k = satIndex[satOf[s]] = (satIndex[satOf[s]] || 0) + 1;
       const total = Object.keys(satOf).filter(x => satOf[x] === satOf[s]).length;
-      n.x = Math.round(t.x + (k - 1 - (total - 1) / 2) * (NODE_W + 16)); n.y = Math.round(t.y + nodeH(t) + 22);
+      n.x = Math.round(t.x + (k - 1 - (total - 1) / 2) * (NODE_W + SAT_GAP_X)); n.y = Math.round(t.y + nodeH(t) + SAT_GAP_Y);
     });
     ids.forEach(id => { const n = nodeById(id); if (before[id] !== n.x + "," + n.y) moved.add(id); });
     // Sides that face the flow. Loops and add-ons get their own routing at draw time.

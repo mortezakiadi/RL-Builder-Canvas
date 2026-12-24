@@ -713,7 +713,30 @@
       ["HF_TOKEN|HF_HOME", "The Hugging Face token for model downloads, or where downloaded models are kept."],
       ["^name: rl-canvas-settings|rl-canvas-settings", "The settings ConfigMap: the bucket name, the Region and your settings, given to every container as environment variables."],
     ];
-    return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [], line_notes: LINE_NOTES,
+    // The connections the drawing leaves out on purpose, for the design document: each would draw a line
+    // into every pod or every machine. Who uses each object is read from the pods' own manifests.
+    const podName = (n) => { const g = groups.find(x => /^g-pod-/.test(x.id) && (x.node_ids || []).includes(n.id)); return g ? g.label.replace(/^Pod: /, "") : n.label; };
+    const usersOf = (id) => nodes.filter(n => (n.uses || []).some(u => u.to === id)).map(podName);
+    const saLine = legend.find(x => x.from === "sa");
+    // key: [to whom, what it does, why it is not drawn, where to see it, needs a pod that uses it]
+    const WHY_HIDDEN = {
+      "karpenter>pools": ["every machine", "starts a machine when a pod is waiting for one, and removes it when it is empty", "EKS Auto Mode starts every machine this way, so the line would go to each one. The machines are drawn inside the node pool Auto Mode starts them in.", "The node pools and machines in the diagram, and section 4."],
+      "ecr>pools": ["every machine, for each pod it runs", "holds the container images; a machine downloads a pod's image when the pod starts there", "Each machine pulls the image of every pod it runs, so the line would go to every pod.", "Each pod's Properties (Pod spec: \"image pulled from Amazon ECR\") and section 5."],
+      "cm>workloads": ["", "gives the training script to the pod as a file in /app", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
+      "secret>workloads": ["", "gives the pod the Hugging Face token as the environment variable HF_TOKEN", "Every pod that uses it would need its own line.", "Hover the Secret or a pod in the diagram; each pod's Pod spec.", true],
+      "pvc>workloads": ["", "gives the pod the bucket name, the Region and your settings as environment variables", "Every pod that uses it would need its own line.", "Hover the ConfigMap or a pod in the diagram; each pod's Pod spec.", true],
+      "s3>workloads": ["every pod of the run", "keeps everything that must outlive a pod: each pod copies its inputs from S3 and its results back", "The copies each design needs are drawn as numbered lines; this general link to every pod is not.", "The numbered S3 lines, and the scratch folder in each pod's manifest."],
+    };
+    const hidden = [];
+    (m.infraLinks || []).forEach(l => {
+      const w = WHY_HIDDEN[l.from + ">" + l.to]; if (!w) return;
+      const users = [...new Set(usersOf(l.from))];
+      if (w[4] && !users.length) return;   // no pod of this design uses it, so there is no connection to leave out
+      hidden.push({ from: nameOf[l.from] || l.from, to: users.length ? users.join(", ") : w[0], what: w[1], why: w[2], where: w[3] });
+    });
+    const saUsers = [...new Set(usersOf("sa"))];
+    if (saUsers.length) hidden.push({ from: `ServiceAccount ${nameOf.sa}`, to: saUsers.join(", "), what: `the pods run as it, which is what gives them the IAM role${saLine ? ` (line ${saLine.n} shows that link)` : ""}`, why: "Every pod that uses it would need its own line.", where: "Hover the ServiceAccount or a pod in the diagram; each pod's Pod spec." });
+    return { design_id: "infra", name: "Infrastructure", nodes, edges, groups, callouts: [], line_notes: LINE_NOTES, hidden,
       legend: legend.map(x => ({ ...x, fromName: nameOf[x.from], toName: nameOf[x.to], color: colors[x.kind] || colors.data, pattern: PATTERN[x.kind] || "solid" })) };
   }
   // What to keep from the canvas after you arranged it.

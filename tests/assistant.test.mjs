@@ -477,3 +477,10 @@ test("every line of every pattern's Infrastructure view says why it exists and w
     doc.edges.forEach(e => assert.ok(e.why && e.used, `${pid}: line ${e.label} "${e.title}" needs why and used`));
   }
 });
+test("the design document lists the connections the diagram leaves out on purpose", () => {
+  const I = require("../host/infra.js"), D = require("../host/infra-diagram.js");
+  const doc = D.toCanvas(I.build(fromPattern("pattern_ptrl_grpo_quiz"), cat));
+  const from = doc.hidden.map(h => h.from);
+  assert.ok(from.includes("Amazon ECR") && from.includes("EKS Auto Mode") && from.some(f => /ServiceAccount rl-trainer/.test(f)), from.join(", "));
+  assert.ok(doc.hidden.every(h => h.what && h.why && h.where && h.to));
+});

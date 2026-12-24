@@ -71,8 +71,10 @@
           say: `A Kubernetes Job with one pod that averages the weights of the ${s.soup.models.length} models the earlier stages trained. Averaging needs no GPU, so it runs on an ordinary CPU machine and stops once the mixed model is saved to S3.`,
           inside: [{ t: `${s.soup.models.length} models mixed ${s.soup.mix.join(" / ")}` }], group: "cpu", stage, placement: ["general-purpose node pool (no GPU)"],
           mounts: ["models copied from S3", "result copied to S3"] });
-        s.soup.models.filter(x => x.fromStage).forEach(x => { const k = recipe.stages.findIndex(o => o.output_dir === x.id); if (k >= 0) links.push({ from: `w${k + 1}`, to: wid, label: "model to mix", kind: "data" }); });
-        links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
+        s.soup.models.filter(x => x.fromStage).forEach(x => { const k = recipe.stages.findIndex(o => o.output_dir === x.id); if (k >= 0) links.push({ from: `w${k + 1}`, to: wid, label: `the model stage ${k + 1} trained, one of the models to average`, kind: "data",
+            why: "Rewarded Soups trains one model per goal and then averages their weights, so each trained model is an input of the average.", used: `Once, when the average starts after stage ${k + 1} has saved its model to S3.` }); });
+        links.push({ from: wid, to: "s3", label: `saves the mixed model to runs/${s.output_dir}/model in S3`, kind: "data",
+          why: "S3 keeps the model after the pod is gone, and the evaluation reads it from there.", used: "Once, at the end of the average." });
         lastCkpt = wid;
         files[`k8s/${10 + stage}-stage${stage}-2-train-soup.yaml`] = soupJobYaml(stage, s, name);
         return;
@@ -117,11 +119,17 @@
         mounts: ["code + inputs copied from S3 to /work", "script at /app", "results copied to S3 at the end"] });
       // the model this stage starts from: an earlier stage's checkpoint only when it is wired that way
       const src = s.model.fromStage ? recipe.stages.findIndex(o => o.output_dir === s.model.id) : -1;
-      links.push(src >= 0 ? { from: `w${src + 1}`, to: wid, label: `starts from the model of stage ${src + 1}`, kind: "data" }
-        : { from: usesHub ? "hub" : "s3", to: wid, label: "base model", kind: "data" });
+      links.push(src >= 0 ? { from: `w${src + 1}`, to: wid, label: `starts from the model stage ${src + 1} trained`, kind: "data",
+          why: `Each stage builds on the one before: stage ${stage} continues training the model stage ${src + 1} produced instead of starting again from the base model.`, used: `Once, when stage ${stage} starts: it copies that model from S3 to its disk.` }
+        : { from: usesHub ? "hub" : "s3", to: wid, label: s.model.id ? `downloads the base model ${s.model.id}, the weights training starts from` : "downloads the base model, the weights training starts from", kind: "data",
+          why: `Training changes the weights of an existing model, so the stage needs that model's weights first. ${usesHub ? "They come straight from the Hugging Face Hub, with the token from the Secret when the model is gated." : "They come from S3, where you put them."}`,
+          used: "Once, when the stage's pod starts, before the first training step. Several GB, so this is part of the start-up time." });
       if (s.data.dataset) links.push({ from: notHub(s.data.dataset) || !usesHub ? "s3" : "hub", to: wid,
-        label: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? "training data" : `training data (${s.data.dataset}, in your Project Code)`, kind: "data" });
-      links.push({ from: wid, to: "s3", label: `model → runs/${s.output_dir}/model`, kind: "data" });
+        label: /^s3:|^\//.test(s.data.dataset) || !notHub(s.data.dataset) ? `downloads the training data ${s.data.dataset}` : `copies the training data ${s.data.dataset} from your Project Code in S3`, kind: "data",
+        why: "The trainer learns from these rows: the prompts it answers, or the examples and pairs it copies.", used: "Once, when the stage's pod starts. The trainer then reads the rows from its own disk." });
+      links.push({ from: wid, to: "s3", label: `saves the trained model to runs/${s.output_dir}/model in S3`, kind: "data",
+        why: "The pod and its disk are deleted when the Job ends, so the model must be in S3 to survive. The next stage, the evaluation and serving read it from there.",
+        used: "At the end of training, and at each checkpoint, so a stopped run can resume." });
       lastCkpt = wid;
 
       // vLLM server mode: its own Deployment on its own GPUs
@@ -130,8 +138,10 @@
         nodes.push({ id: vid, kind: "deployment", label: `vLLM server for stage ${stage}`, sub: `Deployment + Service · ${perNode} × ${gpuType.split(" ")[0]}`,
           say: `A Deployment that keeps one pod running the vLLM inference server on ${perNode} ${gpuType.split(" ")[0]} GPU${perNode > 1 ? "s" : ""}. The trainer sends it prompts and gets the model's answers back, so writing answers and training run on separate GPUs.`, group: "gpu", stage, family: g.family,
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu", "podAffinity: prefer the trainer's node"], mounts: ["S3 at /checkpoints"] });
-        links.push({ from: wid, to: vid, label: "prompts → answers", kind: "data" });
-        links.push({ from: wid, to: vid, label: "new weights after each update (NCCL)", kind: "sync" });
+        links.push({ from: wid, to: vid, label: "sends prompts and gets the model's answers back", kind: "data",
+          why: "Writing answers is most of the time in online RL. A separate vLLM server writes them much faster than the trainer could, on GPUs of its own.", used: "Every training step: a batch of prompts out, a group of answers per prompt back." });
+        links.push({ from: wid, to: vid, label: "sends the new weights after each update (NCCL)", kind: "sync",
+          why: "The answers must come from the model being trained. After each update the server gets the new weights, so the next answers come from the current model.", used: "After every training step." });
         pools[g.family].gpus = Math.min(g.max, pools[g.family].gpus + perNode);
         files[`k8s/${10 + stage}-stage${stage}-1-vllm-server.yaml`] = vllmYaml(stage, s, perNode, g.family, name);
       }
@@ -143,7 +153,8 @@
             placement: ["runtimeClassName: isolated-sandbox: each pod runs in its own Nitro Sandbox, a small virtual machine", "NetworkPolicy: no egress", "no service account token"] });
           files["k8s/06-code-sandbox.yaml"] = sandboxYaml();
         }
-        links.push({ from: wid, to: "sandbox", label: "run tests", kind: "data" });
+        links.push({ from: wid, to: "sandbox", label: "sends the model's code to run against the unit tests", kind: "data",
+          why: "The reward is how many tests the code passes, and code the model wrote must never run next to your data or keys, so it runs in the sandbox.", used: "For every answer the model writes, every training step." });
       }
       // Agentic RL: a runner on the trainer's add-ons runs each try of the agent in its own sandbox.
       const runner = addons.find(n => n.type_id === "harbor_runner");
@@ -170,17 +181,26 @@
           placement: [`nodeSelector: instance-family=${g.family}`, "tolerates taint nvidia.com/gpu"] });
         // its own machine: GPU instances of this family come with 1, 4 or 8 GPUs, so add a node, not a GPU per node
         pools[g.family].nodes = Math.max(1, pools[g.family].nodes || 1) + 1;
-        links.push({ from: wid, to: "sqs", label: `tasks to try (${tries} tries per task)`, kind: "data" });
-        links.push({ from: "sqs", to: "sandboxes", label: "one message per try", kind: "data" });
-        links.push({ from: "keda", to: "sandboxes", label: "starts pods while messages wait", kind: "control" });
-        links.push({ from: "sandboxes--c2", to: aid, label: "model calls (OpenAI chat API)", kind: "data" });
-        links.push({ from: usesHub ? "hub" : "s3", to: aid, label: "base model", kind: "data" });
-        links.push({ from: "sandboxes--c3", to: "s3", label: "trajectory + score per try", kind: "data" });
-        links.push({ from: "s3", to: wid, label: "scored trajectories for the GRPO group", kind: "data" });
-        links.push({ from: wid, to: `${aid}--c1`, label: "new weights after each update (LoRA adapter via S3)", kind: "sync" });
+        links.push({ from: wid, to: "sqs", label: `puts the tries on the queue (${tries} tries per task)`, kind: "data",
+          why: "GRPO compares several tries of the same task. Putting each try on a queue lets many sandbox pods run them at the same time, and a try whose pod dies comes back to the queue.", used: "At the start of every training step." });
+        links.push({ from: "sqs", to: "sandboxes", label: "hands one try to each sandbox pod", kind: "data",
+          why: "One message is one try, so each pod knows exactly which task it runs and the queue keeps count of what is left.", used: "Each time a sandbox pod starts." });
+        links.push({ from: "keda", to: "sandboxes", label: "starts a sandbox pod for each waiting try", kind: "control",
+          why: "Pods exist only while there are tries to run, so CPU machines are paid for only during a step.", used: "While messages wait on the queue; KEDA checks every few seconds." });
+        links.push({ from: "sandboxes--c2", to: aid, label: "asks the model for its next step (OpenAI chat API)", kind: "data",
+          why: "The agent is the model plus a loop: each turn the harness sends the conversation and the tools, and the model answers with its next tool call.", used: "On every turn of every try." });
+        links.push({ from: usesHub ? "hub" : "s3", to: aid, label: s.model && s.model.id ? `downloads the base model ${s.model.id}` : "downloads the base model", kind: "data",
+          why: "The vLLM server needs the model's weights to answer the agents.", used: "Once, when the vLLM server starts." });
+        links.push({ from: "sandboxes--c3", to: "s3", label: "saves each scored try (trajectory and score)", kind: "data",
+          why: "The trainer and the sandbox pod never talk directly; S3 holds the finished tries until the trainer collects them, and keeps them for checking later.", used: "At the end of every try." });
+        links.push({ from: "s3", to: wid, label: "the trainer reads the scored tries of its group", kind: "data",
+          why: "GRPO needs every try of a task with its score to compare them and update the model.", used: "Every training step, once all tries of the step are saved." });
+        links.push({ from: wid, to: `${aid}--c1`, label: "sends the new LoRA adapter after each update (through S3)", kind: "sync",
+          why: "The next tries must come from the updated model. The sidecar loads the new adapter into vLLM without restarting it.", used: "After every training step." });
         if (v.present.has("agent_constitution")) {
           if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
-          links.push({ from: wid, to: "judge", label: "rule checks on each run (CAI)", kind: "data" });
+          links.push({ from: wid, to: "judge", label: "asks the judge model whether each run broke a rule (CAI)", kind: "data",
+            why: "Some rules cannot be checked by a program, so a model reads the run and says which rules it broke; broken rules lower the score.", used: "For every scored try, every training step." });
         }
         agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
         if (gym && P(gym, "name") !== "incident-investigation" && !((cat && cat.seedGyms) || {})[P(gym, "name")]) warnings.push(`Agentic RL: the kit runs the built-in incident-investigation gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
@@ -190,7 +210,8 @@
       }
       if (rw.includes("llm_judge_reward") || (s.rewards || []).some(r => r.type_id === "custom_scorer" && (r.params || {}).calls_bedrock)) {
         if (!nodes.some(n => n.id === "judge")) nodes.push({ id: "judge", kind: "external", label: "Judge model", sub: "Amazon Bedrock", group: "external" });
-        links.push({ from: wid, to: "judge", label: "score answers", kind: "data" });
+        links.push({ from: wid, to: "judge", label: "asks the judge model to score each answer", kind: "data",
+          why: "This reward needs a judgment no program can make, so a model on Amazon Bedrock reads each answer and gives it a score.", used: "For every answer, every training step." });
       }
       variantsOf(s, warnings).forEach(vr => {
         files[`k8s/${10 + stage}-stage${stage}-2-train-${slug(s.method)}${vr.tag}.yaml`] = isRay ? rayJobYaml(stage, s, name, perNode, nodeCount, g.family)
@@ -216,7 +237,8 @@
       const b = P(tracker, "backend");
       if (b === "Weights & Biases") nodes.push({ id: "tracker", kind: "external", label: "Weights & Biases", sub: "hosted; API key in a Secret", group: "external" });
       else { nodes.push({ id: "tracker", kind: "deployment", label: b, sub: "Deployment + Service · CPU", group: "cpu", say: `A Deployment that keeps one ${b} server running on a CPU machine, so every job sends its training curves to one place you can open in a browser.` }); files["k8s/07-tracker.yaml"] = trackerYaml(b); }
-      recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "metrics", kind: "metric" }));
+      recipe.stages.forEach((s, i) => links.push({ from: `w${i + 1}`, to: "tracker", label: "sends its training curves (reward, KL, loss)", kind: "metric",
+        why: "You watch the curves while the run goes, to stop a run that is going wrong before it spends more GPU hours.", used: "Every few training steps." }));
     }
     // A public gym (WebArena, AgentBench) named in a Gym part: the kit builds its containers and runs them in the namespace.
     const gymNode = v.nodes.find(n => n.type_id === "gym_environment" && cat && cat.seedGyms && cat.seedGyms[P(n, "name")]);
@@ -235,8 +257,11 @@
             containers: [{ name: `${w.name} worker`, sub: w.task }] }))];
       pods.forEach(pd => nodes.push({ ...pd, kind: "deployment", group: "cpu" }));
       const agentEnd = nodes.some(n => n.id === "sandboxes") ? "sandboxes--c2" : null;   // the agent harness container of each try
-      if (agentEnd) (gymName === "webarena" ? pods : pods.slice(0, 1)).forEach(pd => links.push({ from: agentEnd, to: pd.id, label: gymName === "webarena" ? "the agent's browser opens this site" : "the agent asks for tasks and sends its actions", kind: "data" }));
-      if (gymName === "agentbench") pods.slice(1).forEach(pd => links.push({ from: pd.id, to: "gym-agentbench-controller", label: "registers and takes tasks", kind: "control" }));
+      if (agentEnd) (gymName === "webarena" ? pods : pods.slice(0, 1)).forEach(pd => links.push({ from: agentEnd, to: pd.id, label: gymName === "webarena" ? "the agent's browser opens this site" : "the agent asks for tasks and sends its actions", kind: "data",
+        why: gymName === "webarena" ? "WebArena tasks are done on real websites, so the agent must reach each site by its address inside the cluster." : "AgentBench runs the environments; the agent only sees the task and the results of its actions.",
+        used: "On every turn of every try that uses this gym." }));
+      if (gymName === "agentbench") pods.slice(1).forEach(pd => links.push({ from: pd.id, to: "gym-agentbench-controller", label: "registers with the controller and takes its tasks", kind: "control",
+        why: "The controller decides which worker runs each task, so workers can be added or restarted without changing the agent.", used: "When the worker starts, and for every task after that." }));
       Object.assign(files, gymKit(gymName, gymSpec));
       warnings.push(`Gym ${gymName}: deploy/gym.sh builds its images into your Amazon ECR and runs it in the cluster (after setup.sh: deploy/gym.sh build, then deploy/gym.sh up). ${gymSpec.not_included} The agent harness still needs tools that drive ${gymName === "webarena" ? "a browser on these sites" : "the AgentBench controller"}; the kit's own agent only talks to the incident gym.`);
     }
@@ -246,8 +271,10 @@
         say: `A Kubernetes Job with one pod on one GPU. After training it loads the final model from S3, runs ${evals.map(e => v.comp(e).display_name.split(" (")[0]).join(" and ")} on the held-out prompts, and writes the scores back to S3.`,
         family: (Object.values(pools)[0] || { family: "g6e" }).family, mounts: ["model + code copied from S3"] });
       if (!evals.some(e => e.type_id === "custom_eval")) warnings.push("Evaluation: only Your Evaluation (command) runs for real. The other evaluation parts export a job that prints what to run and stops.");
-      links.push({ from: "s3", to: "eval", label: "final checkpoint + held-out prompts", kind: "data" });
-      links.push({ from: "eval", to: "s3", label: "scores", kind: "data" });
+      links.push({ from: "s3", to: "eval", label: "loads the final model and the held-out prompts", kind: "data",
+        why: "The score must come from prompts the model never trained on, and from the model the run actually produced.", used: "Once, after the last training stage has saved its model." });
+      links.push({ from: "eval", to: "s3", label: "saves the scores", kind: "data",
+        why: "The scores outlive the evaluation pod, and run.sh copies them to your computer from S3.", used: "Once, at the end of the evaluation." });
       // one evaluation job per Pareto Sweep run when the evaluated stage was swept
       const swept = recipe.stages.find(st => st.sweep && recipe.evals.some(e => e.type_id === "custom_eval" && (e.model || recipe.stages[recipe.stages.length - 1].output_dir) === st.output_dir));
       (swept ? variantsOf(swept, []) : [{ tag: "" }]).forEach(vr => { files[`k8s/90-evaluation${vr.tag}.yaml`] = evalYaml(recipe, Object.values(pools)[0] || { family: "g6e" }, v, P, vr.tag); });
@@ -258,7 +285,8 @@
       nodes.push({ id: "serve", kind: "deployment", label: `Serving (${P(serve, "engine")})`, sub: `Deployment + Service · ${replicas} replica${replicas > 1 ? "s" : ""} · 1 GPU each`, group: "gpu",
         say: `A Deployment that keeps ${replicas} pod${replicas > 1 ? "s" : ""} running ${P(serve, "engine")}, each on one GPU, behind a Service that gives ${replicas > 1 ? "them" : "it"} one address. The pods are spread across Availability Zones, so losing one zone does not stop the model from answering.`,
         family: (Object.values(pools)[0] || { family: "g6e" }).family, placement: ["topologySpread: across zones"], mounts: ["model copied from S3 at start"] });
-      links.push({ from: "s3", to: "serve", label: "final weights", kind: "data" });
+      links.push({ from: "s3", to: "serve", label: "loads the final model to answer requests", kind: "data",
+        why: "Serving runs the model the training produced, read from S3 so serving never depends on a training pod.", used: "Each time a serving pod starts." });
       files["k8s/95-serving.yaml"] = serveYaml(recipe, P(serve, "engine"), replicas, Object.values(pools)[0] || { family: "g6e" });
     }
     if (!pools.g6e && (evals.length || serve) && !Object.keys(pools).length) pools.g6e = { family: "g6e", gpus: 1, nodes: 1, type: "L40S 48GB" };
@@ -411,11 +439,11 @@
       { from: "podid", to: "iam", label: `gives each pod that runs as rl-trainer short-lived credentials for the IAM role ${role}`, kind: "security",
         why: "Short-lived credentials renew on their own, so no long-lived key exists that could leak. Pod Identity is built into EKS Auto Mode, so the kit needs no OIDC provider or extra add-on.",
         note: `The Pod Identity agent runs on every machine. When a pod running as rl-trainer calls AWS, the agent asks EKS for credentials of ${role} and hands them to the pod. They expire and are renewed on their own, so no access key is stored anywhere.` },
-      { from: "iam", to: "s3", label: "allows read/write", kind: "security",
+      { from: "iam", to: "s3", label: "grants the pods read and write on the run's bucket", kind: "security", permission: true,
         why: "Every job copies its code, data and model from S3 and writes its results back, so a pod or a machine can disappear without losing work. The role allows only this run's bucket." },
-      ...(o.agentic ? [{ from: "iam", to: "sqs", label: "allows taking and deleting messages", kind: "security",
+      ...(o.agentic ? [{ from: "iam", to: "sqs", label: "grants the pods taking and deleting messages on the run's queue", kind: "security", permission: true,
         why: "Each agent try is one queue message. A pod deletes its message only after the try is saved, so a try whose pod dies comes back and another pod runs it. The role allows only this run's queue." }] : []),
-      ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "allows calling the model", kind: "security",
+      ...(nodes.some(n => n.id === "judge") ? [{ from: "iam", to: "judge", label: "grants the pods calling the judge model", kind: "security", permission: true,
         why: "Part of the reward is a judge model's verdict. Calling it on Amazon Bedrock means no second GPU server has to run for the judge." }] : []),
       { from: "karpenter", to: "pools", label: "launches nodes for waiting pods", kind: "control",
         why: "GPU machines cost money only while a job needs them. Auto Mode starts a machine when a GPU pod is waiting and removes it when it is empty." },

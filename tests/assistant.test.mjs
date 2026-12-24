@@ -406,11 +406,11 @@ test("the diagram links a stage to an earlier stage only when its model really c
   const a = fromPattern("pattern_grpo_rlvr"), b = fromPattern("pattern_ptrl_grpo_quiz");
   const two = { nodes: [...a.nodes, ...b.nodes], edges: [...a.edges, ...b.edges] };
   const links = I.build(two, cat).links;
-  assert.ok(!links.some(l => /starts from the model of stage|checkpoint of stage/.test(l.label)), "two independent trainers");
+  assert.ok(!links.some(l => /starts from the model stage|checkpoint of stage/.test(l.label)), "two independent trainers");
   assert.ok(I.build(two, cat).warnings.some(w => /2 pipelines that are not connected: stage 1 \(GRPO Trainer\); stage 2 \(GRPO Trainer\)/.test(w)), I.build(two, cat).warnings.join(" | "));
   assert.ok(!I.build(fromPattern("pattern_sft_then_dpo"), cat).warnings.some(w => /not connected/.test(w)));
   const chained = I.build(fromPattern("pattern_sft_then_dpo"), cat).links;
-  assert.ok(chained.some(l => l.label === "starts from the model of stage 1"));
+  assert.ok(chained.some(l => l.label === "starts from the model stage 1 trained"));
 });
 test("the Infrastructure view is a canvas document whose arranged layout is kept", () => {
   const I = require("../host/infra.js"), D = require("../host/infra-diagram.js");
@@ -469,4 +469,11 @@ test("a Gym part named webarena or agentbench adds its containers and gym.sh to 
   }
   const plain = I.build(fromPattern("pattern_agentic_incident_rca"), { ...cat, seedGyms: gyms });
   assert.ok(!plain.files["deploy/gym.sh"], "the incident gym needs no gym.sh");
+});
+test("every line of every pattern's Infrastructure view says why it exists and when it is used", () => {
+  const I = require("../host/infra.js"), D = require("../host/infra-diagram.js");
+  for (const pid of Object.keys(composites).filter(k => composites[k].scenario)) {
+    const doc = D.toCanvas(I.build(fromPattern(pid), cat));
+    doc.edges.forEach(e => assert.ok(e.why && e.used, `${pid}: line ${e.label} "${e.title}" needs why and used`));
+  }
 });

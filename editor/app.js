@@ -1050,7 +1050,8 @@
       else if (style.pattern === "solid") path.style.strokeDasharray = "none";
       path.dataset.edge = e.id;
       // A tagged line is drawn as two short stubs that end in the same numbered circle.
-      if (e.tagged) { drawTagLine(e, a, b, d, path, sel); return; }
+      // A tagged line that is lit up (from the list of connections or the chat) is drawn in full, flowing.
+      if (e.tagged && !flow.includes("flowing")) { drawTagLine(e, a, b, d, path, sel); return; }
       // Wide, invisible hit path so the thin line is easy to click / double-click.
       const hit = document.createElementNS(svg.namespaceURI, "path");
       hit.setAttribute("d", d);
@@ -2319,10 +2320,10 @@
     if (!e) { body.innerHTML = ""; return; }
     body.innerHTML = ""; e.style = e.style || { ...FLOW_STYLE[e.flow_type || "data"], weight: 2 };
     // What the line means, in words: its two ends, its description and where it is made.
-    if (e.title || e.note || e.why) {
+    if (e.title || e.note || e.why || e.used) {
       const box = document.createElement("div"); box.className = "node-info";
       box.innerHTML = `<div><b>${escapeHtml(nodeName(e.source.node))} → ${escapeHtml(nodeName(e.target.node))}</b></div>`
-        + (e.title ? `<div>${escapeHtml(e.title)}</div>` : "") + (e.why ? `<div style="margin-top:4px"><b>Why:</b> ${escapeHtml(e.why)}</div>` : "") + (e.note ? `<div class="muted" style="margin-top:4px">${escapeHtml(e.note)}</div>` : "");
+        + (e.title ? `<div>${escapeHtml(e.title)}</div>` : "") + (e.why ? `<div style="margin-top:4px"><b>Why:</b> ${escapeHtml(e.why)}</div>` : "") + (e.used ? `<div style="margin-top:4px"><b>When it is used:</b> ${escapeHtml(e.used)}</div>` : "") + (e.note ? `<div class="muted" style="margin-top:4px">${escapeHtml(e.note)}</div>` : "");
       body.appendChild(box);
     }
     {
@@ -3219,7 +3220,7 @@
       if (!notes.length && highlight.edgeIds && highlight.edgeIds.size === 1) {
         const ed = design.edges.find(x => highlight.edgeIds.has(x.id));
         if (ed) {
-          notes = [ed.why ? "Why: " + ed.why : "", ed.note || ""].filter(Boolean);
+          notes = [ed.why ? "Why: " + ed.why : "", ed.used ? "When it is used: " + ed.used : "", ed.note || ""].filter(Boolean);
           head = `<div class="hl-head">${/^\d+$/.test(String(ed.label || "")) ? `Line ${escapeHtml(ed.label)} · ` : ""}${escapeHtml(nodeName(ed.source.node))} → ${escapeHtml(nodeName(ed.target.node))}</div>`;
         }
       }

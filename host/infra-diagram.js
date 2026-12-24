@@ -523,8 +523,23 @@
         const label = l.to === "workloads" ? l.label + " (pods in this pool)" : l.label;
         legend.push({ n: legend.length + 1, id: "e" + hash(key), from: a, to: b, label, kind: l.kind });
         edges.push({ id: "e" + hash(key), source: { node: a, port: "out_a" }, target: { node: b, port: "in_a" }, label: String(legend.length),
-          title: label, ...(l.why ? { why: l.why } : {}), ...(l.note ? { note: l.note } : {}), flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
+          title: label, ...(l.why ? { why: l.why } : {}), ...(l.note ? { note: l.note } : {}), ...(l.permission ? { permission: true } : {}), ...(l.used ? { used: l.used } : {}), flow: "data", style: { pattern: PATTERN[l.kind] || "solid", color: colors[l.kind] || colors.data, shape: "orthogonal" }, user_styled: true });
       }));
+    });
+    // When each permission is used. A permission line (IAM role to a service) carries nothing: it says
+    // what the role may do. It is used by the data lines that reach that service, so name them by number.
+    const nameOf0 = Object.fromEntries(nodes.map(n => [n.id, n.label]));
+    const nums = (xs) => xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : String(xs[0]);
+    const grants = edges.filter(e => e.permission);
+    grants.forEach(e => {
+      const svc = e.target.node, uses = legend.filter(x => (x.from === svc || x.to === svc) && x.kind !== "security").map(x => x.n);
+      const cred = legend.find(x => x.from === "podid" && x.to === "iam");
+      e.note = e.note || "Nothing flows along this line. It is a permission written into the role's policy by deploy/setup.sh.";
+      e.used = `${uses.length ? `On line${uses.length > 1 ? "s" : ""} ${nums(uses)}: each time a pod uses ${nameOf0[svc]} there, AWS checks the pod's credentials${cred ? ` (from line ${cred.n})` : ""} against this permission and refuses the call when it is missing.` : `AWS checks it each time a pod uses ${nameOf0[svc]}.`}`;
+    });
+    const grantNums = grants.map(e => Number(e.label));
+    edges.filter(e => (e.source.node === "sa" && e.target.node === "podid") || (e.source.node === "podid" && e.target.node === "iam")).forEach(e => {
+      e.used = `The first time a program in a pod calls AWS, and again whenever the short-lived credentials expire. What the role may then do is on line${grantNums.length > 1 ? "s" : ""} ${nums(grantNums)}.`;
     });
     // Put connected parts close together: inside each row or column of slots, swap two parts
     // whenever that makes the lines shorter, until no swap helps. Parts stay in their frames.
@@ -596,7 +611,7 @@
       const { id, source, target, ...rest } = s;
       // The number on a line is its row in the list, which changes with the design: never take an old one.
       if (/^\d+$/.test(String(rest.label || ""))) delete rest.label;
-      delete rest.title; delete rest.note; delete rest.why;
+      delete rest.title; delete rest.note; delete rest.why; delete rest.used; delete rest.permission;
       if (!keepXY) { delete rest.waypoints; delete rest.waypoint; delete rest.user_routed; }
       Object.assign(e, rest);
       if (!keepXY) return;

@@ -537,6 +537,23 @@
     }
     // what you arranged before
     const L = layout || {};
+    // How each part is named inside the scripts and manifests, so a code line can point at it.
+    const ALIAS = {
+      s3: ["\\bBUCKET\\b", "s3://", "YOUR_BUCKET"], sqs: ["QUEUE_URL", "QUEUE_NAME", "aws-sqs-queue", "\\bsqs\\b"], ecr: ["REGISTRY", "\\becr\\b", "IMAGES="],
+      iam: ["POD_ROLE", "role-arn", "iam (create-role|put-role-policy)"], judge: ["[Bb]edrock", "JUDGE"], hub: ["HF_HOME", "[Hh]ugging ?[Ff]ace", "HF_TOKEN"],
+      sa: ["rl-trainer\\b"], pvc: ["rl-canvas-settings"], secret: ["rl-canvas-tokens", "HF_TOKEN"], cm: ["rl-canvas-script"], quota: ["ResourceQuota", "rl-canvas-quota"],
+      netpol: ["NetworkPolicy"], keda: ["\\b[Kk][Ee][Dd][Aa]\\b", "ScaledJob", "TriggerAuthentication"], karpenter: ["NodePool", "instance-family", "nodeSelector"],
+      nvidia: ["nvidia\\.com/gpu"], podid: ["pod-identity", "podIdentity"],
+      sandboxes: ["name: fetch\\b", "fetch\\.py"], "sandboxes--c1": ["name: gym\\b", "rl-canvas-gym", "server\\.py", "orders\\.json"],
+      "sandboxes--c2": ["name: agent\\b", "rl-canvas-agent", "agent\\.py", "MAX_TURNS"], "sandboxes--c3": ["name: verifier\\b", "verify\\.py", "collect\\.py", "ground_truth"],
+    };
+    nodes.forEach(n => {
+      if (/^agentvllm\d+$/.test(n.id)) n.aliases = ["vllm-agent\\b(?!-sync)", "name: vllm\\b", "vllm-openai", "LLM_BASE_URL", "--enable-lora"];
+      else if (/^agentvllm\d+--c1$/.test(n.id)) n.aliases = ["name: sync\\b", "vllm_sync", "vllm-agent-sync", "8001"];
+      else if (/^w\d+$/.test(n.id)) n.aliases = ["agentic-grpo", "trainer\\.py", "stage" + n.id.slice(1) + "-"];
+      else if (/^vllm\d+$/.test(n.id)) n.aliases = ["vllm-" + n.id.slice(4) + "\\b", "vllm serve"];
+      else if (ALIAS[n.id]) n.aliases = ALIAS[n.id];
+    });
     const keepXY = L.v === 2;   // positions saved before the nested drawing would pull parts out of their machines
     // A drawing saved before the nested one also had other names for the same ids: keep only its colours there.
     nodes.forEach(n => { const s = (L.nodes || {})[n.id]; if (s) [...(keepXY ? ["x", "y", "label"] : []), "color", "text_style"].forEach(k => { if (s[k] !== undefined) n[k] = s[k]; }); });

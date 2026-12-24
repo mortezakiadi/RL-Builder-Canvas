@@ -1896,7 +1896,7 @@
       body.appendChild(fit);
     }
     if (gr.info && gr.info.length) body.appendChild(infoLines(gr.info, (gr.node_ids || [])[0]));
-    renderCode(body, gr.code);
+    renderCode(body, gr.code, null, (gr.node_ids || [])[0]);
     const info = document.createElement("p"); info.className = "muted"; info.style = "font-size:11px;margin-top:6px";
     info.textContent = `${(gr.node_ids || []).length} component(s) wrapped. The box auto-fits as you move them.`;
     body.appendChild(info);
@@ -1949,7 +1949,7 @@
     }));
     body.appendChild(fieldColor("Colour", node.color || "#64748b", v => { node.color = v; render(); emitChange(); }));
     if (node.info && node.info.length) body.appendChild(infoLines(node.info, node.id));
-    renderCode(body, node.code, node.code_title);
+    renderCode(body, node.code, node.code_title, node.id);
     if (LAYOUT) return;
     body.appendChild(fieldNumber("Multiplicity (×N)", node.multiplicity || 1, (v, errEl) => {
       if (!Number.isInteger(v) || v < 1) { errEl.textContent = "Must be a positive integer."; return false; } // Req 16.4
@@ -2824,7 +2824,25 @@
 
   // ---- load / readonly ----
   // The files that create this part, from the deployment kit (Infrastructure view).
-  function renderCode(body, code, title) {
+  // A line of a script or manifest that names a part on the canvas (a container, the queue, the
+  // bucket, a ConfigMap, KEDA ...) gets a mark: click the line and that part lights up.
+  function linkCodeLines(pre, text, fromId) {
+    const targets = design.nodes.filter(n => n.id !== fromId && (n.aliases || []).length)
+      .map(n => ({ id: n.id, name: n.label, res: n.aliases.map(a => { try { return new RegExp(a); } catch (e) { return null; } }).filter(Boolean) }));
+    if (!targets.length) return;
+    const src = String(text).split("\n"), html = pre.innerHTML.split("\n");
+    while (src.length > html.length && src[src.length - 1] === "") src.pop();   // a final newline has no line of its own
+    if (src.length !== html.length) return;
+    pre.innerHTML = html.map((h, i) => {
+      const hit = targets.filter(t => t.res.some(r => r.test(src[i])));
+      return hit.length ? `<span class="code-link" data-to="${hit.map(t => t.id).join(" ")}" title="Click to show ${escapeHtml(hit.map(t => t.name).join(", "))} on the canvas">${h}</span>` : h;
+    }).join("\n");
+    pre.querySelectorAll(".code-link").forEach(el => el.onclick = () => {
+      const ids = el.dataset.to.split(" ");
+      showHighlight({ label: el.textContent.replace(/^\d+/, "").trim().slice(0, 80), chains: ids.map(id => fromId ? [fromId, id] : [id]) });
+    });
+  }
+  function renderCode(body, code, title, fromId) {
     if (title) { const t = document.createElement("p"); t.className = "muted"; t.style = "font-size:12px;margin:8px 0"; t.textContent = title; body.appendChild(t); }
     if (!code || !code.length) return;
     body.appendChild(sectionLabel(title ? (code.length > 1 ? "Where the kit sets it up" : "Where the kit sets it up") : (code.length > 1 ? "Created by these files" : "Created by this file")));
@@ -2838,6 +2856,7 @@
       if (c.explain) { const ex = document.createElement("p"); ex.className = "code-explain"; ex.textContent = c.explain; body.appendChild(head); body.appendChild(ex); }
       const pre = document.createElement("pre"); pre.className = "code hl";
       pre.innerHTML = window.RLHighlight ? window.RLHighlight.html(c.text, c.file) : escapeHtml(c.text);
+      linkCodeLines(pre, c.text, fromId);
       if (!c.explain) body.appendChild(head);
       body.appendChild(pre);
     });

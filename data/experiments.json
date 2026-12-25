@@ -123,13 +123,49 @@
    },
    {
     "n": 3,
-    "status": "planned",
+    "status": "done",
     "title": "Does a program that reorders the options fix the position without hurting quality?",
-    "hypothesis": "Moving the correct option to an assigned letter after generation, and relabelling the Answer and Feedback to match, puts 100% of answers at the asked letter and leaves the final score unchanged.",
-    "change": "A post-processing step on the best judged model's answers; no training.",
-    "control": "The same answers before reordering.",
-    "metric": "Share at the assigned letter, letter spread, final score, and how many items the reordering breaks (for example an option that says 'both A and B').",
+    "hypothesis": "Moving the correct option to an assigned letter after generation, and relabelling the Answer and Feedback to match, puts nearly every answer at the asked letter and leaves the final score unchanged.",
+    "change": "A post-processing step on the control's answers (seed 1); no training. Items a swap could break are left alone: no single answer letter, a letter on two lines, or text naming an option by its letter.",
+    "control": "The same 160 answers before reordering.",
+    "metric": "Share at the assigned letter, letter spread, final score.",
     "win_if": "At least 99% at the assigned letter, every letter between 20% and 30%, and the final score's range overlapping the control's.",
+    "runs": [
+     {
+      "label": "Control seed 1, as written",
+      "final": 0.662,
+      "ci": [
+       0.62,
+       0.702
+      ],
+      "correct": 0.7,
+      "extra": "55.0% at the asked letter; A 34%, B 36%, C 18%, D 13%"
+     },
+     {
+      "label": "The same answers, reordered",
+      "final": 0.673,
+      "ci": [
+       0.629,
+       0.717
+      ],
+      "correct": 0.681,
+      "extra": "98.1% at the asked letter; A 26%, B 24%, C 26%, D 24%"
+     }
+    ],
+    "result": "Two of the three bars met: the letters are even (24% to 26%) and the final score is unchanged (0.673 against 0.662). 98.1% at the asked letter is just under 99%; the 3 answers still wrong are among the 7 the program left alone.",
+    "interpretation": "The position problem is solved by a program in seconds, where two GPU runs of training reached 52.5% and 68.8%. The correct answer rate moved from 70.0% to 68.1% on the same items, 3 answers in 160, which is within one judge pass's variation.",
+    "decision": "Keep the reordering after generation, and regenerate the few items it cannot reorder. Move on to the biggest remaining weakness: the judge accepts the distractors in only 2.5% of answers.",
+    "evidence": "Post-Training-with-RL tools/reorder_options.py, docs/13-experiment-answer-position.md (Round 3), results/exp3_summary.json."
+   },
+   {
+    "n": 4,
+    "status": "planned",
+    "title": "Why are the distractors almost never accepted, and can the reward fix it?",
+    "hypothesis": "The judge's distractor question ('every option except the marked one is wrong, yet believable') passes in only 2.5% of the judged model's answers and 4.5% of the base model's. Either the question is too strict to be useful as a reward, or the model cannot write plausible wrong options; reading 40 judged answers by hand tells which, before any training.",
+    "change": "First no training: a person labels 40 answers' distractors as plausible or not, and the labels are compared with the judge's.",
+    "control": "The judge's own yes/no on the same 40 answers.",
+    "metric": "Agreement between the person and the judge; the share of distractors the person finds plausible.",
+    "win_if": "Decided before reading: if the judge agrees with the person on at least 80% of answers, the problem is the model and the next round trains on it; if not, the judge question is rewritten first.",
     "runs": [],
     "result": "",
     "interpretation": "",

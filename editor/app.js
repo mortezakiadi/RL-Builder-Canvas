@@ -2115,7 +2115,6 @@
     }));
     if (node.container && node.container.rl) renderBoxProps(body, node);
     if (runResults[node.id]) renderResults(body, runResults[node.id]);
-    if (node.type_id === "trajectory_reward") renderScoreBreakdown(body);
     if (ct.params && ct.params.length) renderParams(body, node, ct);
     renderSeeds(body, node);
     const need = missingRequired(node);
@@ -2140,7 +2139,7 @@
     cbtn.onclick = () => addCallout(node.id);
     body.appendChild(cbtn);
     // data transformation example — how data changes through this component
-    renderDataExample(body, node.type_id);
+    renderDataExample(body, node.type_id, node);
     // learning description (Req 20.4 / 4)
     body.appendChild(sectionLabel("About"));
     const d = document.createElement("div"); d.className = "desc"; d.textContent = ct.description || "No description available."; body.appendChild(d);
@@ -2170,10 +2169,11 @@
       b.textContent = "▸ Show the box on the canvas"; b.onclick = () => { node.container.expanded = true; render(); emitChange(); renderProps(); };
       body.appendChild(b);
     }
+    const live = node.type_id === "trajectory_reward" && window.RLScore ? (window.RLScore.breakdown(design.nodes, comp) || {}).stages : null;
     rows.forEach(r => {
       const card = document.createElement("div");
       card.className = "slot-card" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : "");
-      card.innerHTML = `<div class="slot-head"><img src="${ICONS}/${r.tid}.svg" alt=""><b>${escapeHtml(r.name)}</b><span class="slot-role ${r.active ? r.role : "off"}">${r.active ? ROLE_TXT[r.role] : (r.ext ? "replaced" : "not loaded")}</span></div><div class="slot-why">${escapeHtml(r.why)}</div>`;
+      card.innerHTML = `<div class="slot-head"><img src="${ICONS}/${r.tid}.svg" alt=""><b>${escapeHtml(r.name)}</b><span class="slot-role ${r.active ? r.role : "off"}">${r.active ? ROLE_TXT[r.role] : (r.ext ? "replaced" : "not loaded")}</span></div><div class="slot-why">${escapeHtml(r.why)}</div>${live && live[r.ref] ? `<div class="slot-live">${escapeHtml(live[r.ref])}</div>` : ""}`;
       if ((r.allowed || []).length > 1 && !r.ext && !readonly) {
         const sel = document.createElement("select");
         r.allowed.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = (comp(t) || {}).display_name || t; sel.appendChild(o); });
@@ -2255,8 +2255,7 @@
           if ((p.min != null && v < p.min) || (p.max != null && v > p.max)) { warn.textContent = `Allowed range is ${p.min}–${p.max}.`; input.value = node.params[p.key]; return; }
         }
         node.params[p.key] = v; check(Number(v)); showExpl(v); render(); emitChange();
-        const sb = $("score-box");   // the run's score depends on this setting: redraw it in place
-        if (sb) { const parent = sb.parentNode, next = sb.nextSibling, holder = document.createElement("div"); renderScoreBreakdown(holder); const nb = holder.querySelector(".score-box"); if (nb) parent.insertBefore(nb, next); }
+        if (node.type_id === "trajectory_reward") renderProps();   // the box rows show the live values
         post({ type: "param_changed", node_id: node.id, key: p.key, value: v });
       });
       f.appendChild(input); f.appendChild(meta); if (p.hint) f.appendChild(hint); f.appendChild(expl); f.appendChild(warn);
@@ -2499,8 +2498,28 @@
     draw(); body.appendChild(list);
   }
   // "Data example": show how data changes as it passes through this component.
-  function renderDataExample(body, typeId) {
+  // A data part's example is two real rows of the dataset it uses, or of its best-fitting seed dataset.
+  const sampleCache = {};
+  function renderRowSamples(body, node) {
+    const ranked = rankSeeds(node).filter(x => x.sd.sample); if (!ranked.length) return false;
+    const key = seedValueKey(node), cur = key ? String((node.params || {})[key] || "") : "";
+    const pick = (ranked.find(x => cur && (x.sd.hf === cur || x.sd.id === cur)) || ranked[0]).sd;
+    body.appendChild(sectionLabel("Data example"));
+    const box = document.createElement("div"); box.className = "data-ex";
+    box.innerHTML = `<div class="dx-note">Two rows of ${escapeHtml(pick.title)}${pick.hf === cur ? ", the dataset this part uses" : ", the best fit for this part"}:</div><div class="muted">loading…</div>`;
+    body.appendChild(box);
+    const show = (rows) => {
+      const clip = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 220 ? t.slice(0, 218) + "…" : t; };
+      box.innerHTML = `<div class="dx-note">Two rows of ${escapeHtml(pick.title)}${pick.hf === cur ? ", the dataset this part uses" : ", the best fit for this part"}:</div>`
+        + rows.slice(0, 2).map((r, i) => `<div class="dx-sample"><div class="dx-k">row ${i + 1}</div>${Object.entries(r).slice(0, 4).map(([k, v]) => `<div><span class="dx-k">${escapeHtml(k)}</span> <span class="dx-v">${escapeHtml(clip(v))}</span></div>`).join("")}</div>`).join("");
+    };
+    if (sampleCache[pick.id]) show(sampleCache[pick.id]);
+    else fetch("../seed-data/" + pick.sample).then(r => r.text()).then(t => { sampleCache[pick.id] = t.split("\n").filter(Boolean).slice(0, 2).map(l => JSON.parse(l)); show(sampleCache[pick.id]); }).catch(() => box.remove());
+    return true;
+  }
+  function renderDataExample(body, typeId, node) {
     const ct = comp(typeId); if (!ct) return;
+    if (node && renderRowSamples(body, node)) return;
     const ex = (catalog.examples || {})[typeId];
     body.appendChild(sectionLabel("Data example"));
     const box = document.createElement("div"); box.className = "data-ex";

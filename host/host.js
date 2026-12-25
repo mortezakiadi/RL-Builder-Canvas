@@ -247,6 +247,21 @@
     modal("Scenarios & demos", html, true);
     wireScenarioButtons($("modal-body"));
   }
+  // A recipe's experiment log: each round's plan (hypothesis, change, control, metric, win bar), then
+  // the measured result, what it means and the decision (data/experiments.json).
+  let experiments = {};
+  fetch("data/experiments.json", { cache: "no-store" }).then(r => r.ok ? r.json() : {}).then(j => { experiments = j || {}; }).catch(() => {});
+  function experimentLogHtml(id) {
+    const e = experiments[id]; if (!e || !(e.rounds || []).length) return "";
+    const pct = (x) => (x == null ? "" : `${Math.round(x * 1000) / 10}%`);
+    return `<h3 style="margin-top:14px">Experiment log</h3><p class="dim">${esc(e.question)} ${esc(e.metric_note || "")}</p>` + e.rounds.map(r => `
+      <div class="exp-round ${esc(r.status)}"><div class="exp-head"><b>Round ${r.n}: ${esc(r.title)}</b><span class="exp-status">${{ done: "done", running: "running now", planned: "planned" }[r.status] || esc(r.status)}</span></div>
+      <p><b>Hypothesis:</b> ${esc(r.hypothesis)}</p><p><b>Changed:</b> ${esc(r.change)}</p><p><b>Control:</b> ${esc(r.control)}</p>
+      <p><b>Measured:</b> ${esc(r.metric)} <b>Counts as a win if:</b> ${esc(r.win_if)}</p>
+      ${(r.runs || []).length ? `<table class="exp-table"><tr><th>Run</th><th>Final score</th><th>95% range</th><th>Correct answers</th>${r.runs.some(x => x.extra) ? "<th>Also</th>" : ""}</tr>${r.runs.map(x => `<tr><td>${esc(x.label)}</td><td>${x.final == null ? "" : x.final.toFixed(3)}</td><td>${x.ci ? `${x.ci[0].toFixed(3)} to ${x.ci[1].toFixed(3)}` : ""}</td><td>${pct(x.correct)}</td>${r.runs.some(y => y.extra) ? `<td>${esc(x.extra || "")}</td>` : ""}</tr>`).join("")}</table>` : ""}
+      ${r.result ? `<p><b>Result:</b> ${esc(r.result)}</p>` : ""}${r.interpretation ? `<p><b>What it means:</b> ${esc(r.interpretation)}</p>` : ""}${r.decision ? `<p><b>Decision:</b> ${esc(r.decision)}</p>` : ""}
+      <p class="dim">Evidence: ${esc(r.evidence || "")}</p></div>`).join("");
+  }
   function showScenarioDetail(id) {
     const s = scenarios.find(x => x.id === id), path = paths.find(p => p.id === id); if (!s) return;
     const steps = path.steps.filter(x => x.action === "add").map(x => `<li><b>${esc(cat.components[x.type_id].display_name)}</b>: ${esc(x.explanation || x.instruction)}</li>`).join("");
@@ -254,7 +269,7 @@
       <p><b>Use it when:</b> ${esc(s.when)}</p>${provenance(s)}
       <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
-      <p><b>Parts, in build order:</b></p><ol>${steps}</ol></div>
+      <p><b>Parts, in build order:</b></p><ol>${steps}</ol>${experimentLogHtml(id)}</div>
       <div class="sc-actions">${["demo", "guide", "drop"].map(a => `<button data-act="${a}" class="${a === "demo" ? "primary" : ""}">${{ demo: "▶ Watch demo", guide: "Build step by step", drop: "Drop whole pipeline" }[a]}</button>`).join("")}</div>`, true);
     $("modal-body").querySelectorAll(".sc-actions button").forEach(b => b.onclick = () => runScenario(id, b.dataset.act));
   }
@@ -991,7 +1006,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=115";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=116";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1265,7 +1280,7 @@
     const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
     const [achAll, dataExamples, examples, whyAll] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json"), getJson("why_rl.json")]);
     let agenticCfg = null; try { const mm = RLInfra.build(graph, cat, settingsFor(name)); agenticCfg = mm.files["agentic/agentic.json"] ? JSON.parse(mm.files["agentic/agentic.json"]) : null; } catch (e) {}
-    const extra = { agenticCfg, scenario, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
+    const extra = { agenticCfg, scenario, experiment: scenario ? experiments[scenario.id] : null, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();

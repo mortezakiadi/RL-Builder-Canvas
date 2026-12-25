@@ -42,7 +42,14 @@
     const notes = [];
     if (gate) notes.push("Bonus terms only count when the task succeeded is on: when the outcome is below 1, G_steps and G_shaping can only lower the score (G = min(0, G)).");
     notes.push(`Then: ${norm}. ${{ "z-score per group": "Each try's advantage is (R − mean) / std over the tries of the same task.", "GRPO group baseline": "Each try's advantage is R − the mean of the tries of the same task.", none: "Each try's advantage is R itself." }[norm] || ""}`);
-    return { terms, final, notes };
+    // One live line per stage of the Trajectory Reward's box, in the box's own order.
+    const stages = {
+      steps: terms.map(t => `${t.name.replace(/ \(.*\)$/, "")}${t.present ? "" : " (off: not on the canvas)"}`).join(" · "),
+      agg: `${agg}${agg === "discounted sum" ? `, γ = ${g}` : ""}`,
+      weights: final + (gate ? "; bonus terms count only when the task succeeded" : ""),
+      group: String(norm),
+    };
+    return { terms, final, notes, stages };
   }
   return { breakdown };
 });

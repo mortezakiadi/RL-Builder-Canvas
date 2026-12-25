@@ -445,3 +445,8 @@ path.edge.assoc-dim-line { opacity: .2; transition: opacity .2s; }
 .score-term { border-top: 1px solid var(--border); padding-top: 5px; } .score-term.off { opacity: .55; }
 .score-head { display: flex; justify-content: space-between; gap: 6px; } .score-w { color: #fbbf24; font-weight: 600; white-space: nowrap; }
 .score-note { color: #fca5a5; margin-top: 3px; } .score-after { border-top: 1px dashed var(--border); padding-top: 5px; }
+
+/* a box row's live value (for example the Trajectory Reward's chosen formula) */
+.slot-live { margin-top: 5px; padding: 4px 7px; border-left: 3px solid #f59e0b; background: rgba(245,158,11,.1); border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text); }
+
+.dx-sample { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 4px; font-size: 11px; line-height: 1.4; word-break: break-word; }

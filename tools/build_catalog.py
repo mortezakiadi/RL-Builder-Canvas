@@ -590,6 +590,9 @@ def main():
             p = os.path.join(d, f)
             kit[os.path.relpath(p, kdir).replace(os.sep, "/")] = open(p, encoding="utf-8").read()
     write("agentic_kit.json", kit)
+    # Experiment logs: the rounds run on each recipe, with their evidence (tools/rl_experiments.py).
+    from rl_experiments import EXPERIMENTS
+    write("experiments.json", EXPERIMENTS)
     write("scenarios.json", scenarios_out)
     write("wizard.json", rs.WIZARD)
     write("lessons.json", build_lessons(by_id, patterns, base_composites, base_paths, containers))

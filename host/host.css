@@ -260,3 +260,8 @@ main { display: flex; }
 .iv-toggle { position: absolute; top: 10px; left: -11px; width: 20px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); cursor: pointer; z-index: 5; font-size: 14px; line-height: 1; }
 #infra-view .iv-side { border-left: 0; }
 #infra-view.iv-folded .iv-side { display: none; }
+
+.exp-round { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.exp-round.running { border-color: #f59e0b; } .exp-round.planned { opacity: .8; border-style: dashed; }
+.exp-head { display: flex; justify-content: space-between; gap: 8px; } .exp-status { font-size: 11px; color: var(--text2); white-space: nowrap; }
+.exp-round p { margin: 4px 0; } .exp-table { border-collapse: collapse; margin: 6px 0; font-size: 12px; } .exp-table td, .exp-table th { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }

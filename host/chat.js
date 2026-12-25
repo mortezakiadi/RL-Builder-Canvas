@@ -101,19 +101,25 @@
   // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
   // Plain-text mentions ("the Sandbox Pool starts...") of parts that are on the canvas become chips
   // too, the first time each one appears, so an answer never names a part without a way to find it.
-  function chipPlainNames(s, cat, onCanvas) {
-    const names = [];
+  // Pieces inside boxes ("Rollout Engine" in the GRPO Trainer's box) become chips the same way,
+  // written as [[slot:n5.rollout]]; a part on the canvas wins when both share a name.
+  function chipPlainNames(s, cat, onCanvas, slots) {
+    const names = [], taken = new Set();
     Object.values(cat.components || {}).forEach(c => {
       if (!onCanvas.has(c.id) || c.internal) return;
       const full = String(c.display_name || ""), base = full.replace(/\s*\(.*\)\s*$/, "");
-      [full, base].forEach(n => { if (n.length >= 3) names.push([n, c.id]); });
+      [full, base].forEach(n => { if (n.length >= 3) { names.push([n, c.id]); taken.add(n.toLowerCase()); } });
+    });
+    (slots || []).forEach(sl => {
+      const full = sl.label, base = full.replace(/\s*\(.*\)\s*$/, "");
+      [full, base].forEach(n => { if (n.length >= 3 && !taken.has(n.toLowerCase())) { names.push([n, `slot:${sl.node}.${sl.ref}`]); taken.add(n.toLowerCase()); } });
     });
     if (!names.length) return s;
     names.sort((a, b) => b[0].length - a[0].length);
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp("(?<![\\w\\[])(" + names.map(n => esc(n[0])).join("|") + ")(?![\\w\\]])", "g");
     const idOf = Object.fromEntries(names.map(n => [n[0], n[1]]));
-    const done = new Set(s.match(/\[\[([a-z0-9_]+)\]\]/g) || []);
+    const done = new Set(s.match(/\[\[([a-z0-9_:.]+)\]\]/g) || []);
     // Leave code spans and code blocks alone.
     return s.split(/(```[\s\S]*?```|`[^`]*`)/).map((part, i) => i % 2 ? part : part.replace(re, (m0) => {
       const tag = `[[${idOf[m0]}]]`; if (done.has(tag)) return m0; done.add(tag); return tag;
@@ -134,14 +140,22 @@
       .replace(/\$([^$\n]+?)\$/g, (m0, t) => { math.push([t, false]); return `\u0000M${math.length - 1}\u0000`; });
     // A part named in bold ("**Sandbox Pool**", "**Gym**") becomes its chip too, so every part the
     // reply names can be clicked and found, even when the model forgot to write [[part_id]].
-    const names = partNames(cat);
-    s = s.replace(/\*\*([^*\n]{2,60})\*\*/g, (m0, t) => { const id = names[t.trim().toLowerCase()]; return id ? `[[${id}]]` : m0; });
-    if (onCanvas) s = chipPlainNames(s, cat, onCanvas);
-    const named = [...new Set((s.match(/\[\[([a-z0-9_]+)\]\]/g) || []).map(t => t.slice(2, -2)))].filter(id => cat.components[id]);
+    const names = partNames(cat), slotNames = {};
+    ((opts && opts.slots) || []).forEach(sl => { [sl.label, sl.label.replace(/\s*\(.*\)\s*$/, "")].forEach(n => { slotNames[n.toLowerCase()] = `slot:${sl.node}.${sl.ref}`; }); });
+    s = s.replace(/\*\*"?([^*\n"]{2,60})"?\*\*/g, (m0, t) => { const k = t.trim().toLowerCase(); const id = (onCanvas && onCanvas.has(names[k]) ? names[k] : null) || slotNames[k] || names[k]; return id ? `[[${id}]]` : m0; });
+    s = s.replace(/"([^"\n]{3,60})"/g, (m0, t) => { const id = slotNames[t.trim().toLowerCase()]; return id ? `[[${id}]]` : m0; });
+    if (onCanvas) s = chipPlainNames(s, cat, onCanvas, opts && opts.slots);
+    const tokens = [...new Set((s.match(/\[\[([a-z0-9_:.]+)\]\]/g) || []).map(t => t.slice(2, -2)))];
+    const named = tokens.filter(id => cat.components[id]), namedSlots = tokens.filter(t => t.startsWith("slot:")).map(t => t.slice(5));
+    const slotBy = Object.fromEntries(((opts && opts.slots) || []).map(sl => [`${sl.node}.${sl.ref}`, sl]));
     s = esc(s);
     s = s.replace(/```([\s\S]*?)```/g, (m0, c) => `<pre class="ch-code">${c.replace(/^\w*\n/, "")}</pre>`)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/\[\[slot:([a-z0-9_]+\.[a-z0-9_]+)\]\]/g, (m0, key) => {
+        const sl = slotBy[key]; if (!sl) return m0;
+        return `<span class="ch-chip ch-slot" data-slot="${key}" data-part="${sl.type_id}" title="Inside ${esc(sl.box)}: click to open the box and light it up"><img src="${icons}/${sl.icon || sl.type_id}.svg" alt="">${esc(sl.label)}<i class="ch-chip-l" title="Open its lesson">📘</i></span>`;
+      })
       .replace(/\[\[([a-z0-9_]+)\]\]/g, (m0, id) => {
         const ct = cat.components[id];
         if (!ct) return `<code>${id}</code>`;
@@ -158,10 +172,12 @@
     if (list) html += `</${list}>`;
     // Every answer that names parts on the canvas ends with one link that lights them all up,
     // unless the tutor already wrote its own show link.
-    const lit = onCanvas ? named.filter(id => onCanvas.has(id)) : [];
-    if (lit.length && !shows.length) {
-      const sh = { label: lit.length === 1 ? cat.components[lit[0]].display_name : `The ${lit.length} parts this answer names`, types: lit, connect: true };
-      html += `<p class="ch-showall"><a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Light them up on the canvas">✨ Show ${lit.length === 1 ? "it" : `these ${lit.length} parts`} on the canvas</a></p>`;
+    const lit = onCanvas ? named.filter(id => onCanvas.has(id)) : [], litSlots = namedSlots.filter(k => slotBy[k]);
+    const total = lit.length + litSlots.length;
+    if (total && !shows.length) {
+      const one = total === 1 ? (lit.length ? cat.components[lit[0]].display_name : slotBy[litSlots[0]].label) : `The ${total} parts this answer names`;
+      const sh = { label: one, types: lit, chains: litSlots.map(k => [k]), connect: true };
+      html += `<p class="ch-showall"><a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Light them up on the canvas">✨ Show ${total === 1 ? "it" : `these ${total} parts`} on the canvas</a></p>`;
     }
     html = html.replace(/\u0000S(\d+)\u0000/g, (m0, i) => { const sh = shows[Number(i)];
       return `<a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Show it on the canvas">✨ ${esc(sh.label)}</a>`; });

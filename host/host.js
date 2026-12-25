@@ -1006,7 +1006,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=124";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=125";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1135,9 +1135,20 @@
     if (msg.role === "error") return `<div class="ch-note err">${esc(msg.text)}</div>`;
     const { body, actions } = RLChat.parseReply(msg.text);
     const readLine = (msg.reads || []).length ? `<div class="ch-reads" title="What the tutor read in your generated files before answering">📂 Checked: ${msg.reads.slice(0, 8).map(esc).join(", ")}${msg.reads.length > 8 ? ` and ${msg.reads.length - 8} more` : ""}</div>` : "";
-    return `<div class="ch-msg bot"><div class="ch-b">${readLine}${RLChat.renderBody(body, cat, window.katex, "icons", { onCanvas: new Set(graph.nodes.map(n => n.type_id)) })}</div>
+    return `<div class="ch-msg bot"><div class="ch-b">${readLine}${RLChat.renderBody(body, cat, window.katex, "icons", { onCanvas: new Set(graph.nodes.map(n => n.type_id)), slots: chatSlots() })}</div>
       ${actions.length ? `<div class="ch-acts">${actions.map((a, k) => `<button class="${a.type === "ask" ? "ch-ask" : (k === 0 ? "primary" : "")}" data-msg="${i}" data-act="${k}" ${msg.done && msg.done.includes(k) ? "disabled" : ""}>${a.type === "ask" ? "💬 " : ""}${msg.done && msg.done.includes(k) ? "✓ " : ""}${esc(a.label || a.text || a.type)}</button>`).join("")}
         ${actions.filter(a => ["add", "connect", "set", "slot"].includes(a.type)).length > 1 ? `<button class="ghost" data-msg="${i}" data-act="all">Do all</button>` : ""}</div>` : ""}</div>`;
+  }
+  // Every piece inside a box on the canvas, by the label the box shows, so chat can link to it.
+  function chatSlots() {
+    const out = [];
+    (graph.nodes || []).forEach(n => {
+      if (!n.container || !n.container.rl) return;
+      let sl = []; try { sl = RLAssistant.boxSlots(graph, cat, n); } catch (e) { return; }
+      const box = (cat.components[n.type_id] || {}).display_name || n.type_id;
+      sl.forEach(x => { const ct = cat.components[x.type_id]; if (ct) out.push({ node: n.id, ref: x.ref, type_id: x.type_id, label: ct.display_name, box: `the ${box} box` }); });
+    });
+    return out;
   }
   function drawChat() {
     const log = $("ch-log");
@@ -1151,6 +1162,11 @@
       // On the canvas: light it up with the lines to its neighbours. Not on it: open its lesson.
       c.onclick = (e) => {
         const id = c.dataset.part;
+        if (c.dataset.slot && !e.target.classList.contains("ch-chip-l")) {
+          if (infraOn) setView("pipeline");
+          log.querySelectorAll(".ch-show.on, .ch-chip.on").forEach(x => x.classList.remove("on")); c.classList.add("on");
+          return send("highlight", { label: c.textContent.replace("📘", "").trim(), chains: [[c.dataset.slot]] });
+        }
         if (e.target.classList.contains("ch-chip-l") || !graph.nodes.some(n => n.type_id === id)) return showLesson(id);
         if (infraOn) setView("pipeline");
         log.querySelectorAll(".ch-show.on, .ch-chip.on").forEach(x => x.classList.remove("on")); c.classList.add("on");

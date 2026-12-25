@@ -25,7 +25,7 @@
         if (rl) {
           const ins = (c.ports || []).filter(p => p.direction === "in").map(fmtPort).join(", ");
           const outs = (c.ports || []).filter(p => p.direction === "out").map(fmtPort).join(", ");
-          const params = (c.params || []).map(p => `${p.key}=${JSON.stringify(p.default)}${p.src === "trl" ? "(TRL)" : ""}`).join(", ");
+          const params = (c.params || []).map(p => `${p.key} "${p.label || p.key}"=${JSON.stringify(p.default)}${p.src === "trl" ? "(TRL)" : ""}`).join(", ");
           lines.push(`- ${c.id} "${c.display_name}": ${c.description} | in: ${ins || "-"} | out: ${outs || "-"}${params ? ` | params: ${params}` : ""}`);
         } else lines.push(`- ${c.id} "${c.display_name}"`);
       });

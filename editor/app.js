@@ -773,7 +773,7 @@
     });
   }
   // ---- trainer boxes: the models one training job holds ----
-  const ROLE_TXT = { trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced", noweights: "no weights", state: "data", service: "service" };
+  const ROLE_TXT = { trainable: "trainable", frozen: "🔒 frozen", synced: "⟳ synced", noweights: "code, no model", state: "data", service: "service" };
   const ROLE_WHY = { trainable: "Its weights are learned during training.", frozen: "Used as it is; its weights are not changed here.",
     noweights: "A fixed operation. It has no weights to learn.", state: "Stores data or a cache, not weights.", service: "Calls a model, a tool or a managed service." };
   function condTrue(node, c) {

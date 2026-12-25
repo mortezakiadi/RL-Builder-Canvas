@@ -70,6 +70,94 @@ table.pagewrap,table.pagewrap>*>tr>td{border:0;padding:0;margin:0;font-size:inhe
 <table class="pagewrap"><thead><tr><td><div class="pad"></div></td></tr></thead><tfoot><tr><td><div class="pad"></div></td></tr></tfoot><tbody><tr><td>
 <h1>${esc(title)}</h1><div class="sub">${sub}</div>${body}</td></tr></tbody></table></body></html>`;
   }
+  // ------------------------------------------------------------------ every part, one by one
+  // What a port carries, in plain words, when the port has no label of its own.
+  const CARRIES = { prompts: "prompts or tasks", demos: "demonstration examples", pref_pairs: "preference pairs (a better and a worse answer)",
+    labels: "labels", model: "a model's weights", ref_model: "a frozen reference model", critic: "a critic model", reward_fn: "scores",
+    rollouts: "generated answers", env: "an environment the agent acts in", agent: "the agent loop", sandbox: "isolated sandboxes",
+    trajectories: "saved trajectories (every turn of each try)", metric: "measurements", compute: "GPUs", framework: "the training framework",
+    addon: "add-ons", control: "settings or rules", constraint: "a limit to respect", regularizer: "an extra term in the loss" };
+  // For each part: why it is here, its role, what it takes in and from whom, what it does, what it
+  // gives out and who uses it; then the same for every piece inside its box, as it is in this design.
+  function partsHtml(o, nodes, edges, comp, label, val, stageName) {
+    const cat = o.cat, ex = o.dataExamples || {}, lessons = o.lessons || {};
+    const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+    const steps = ((o.path || {}).steps || []).filter(st => st.type_id);
+    const whyHere = (n) => { const st = steps.filter(x => x.type_id === n.type_id); return st.length === 1 ? st[0].explanation : ""; };
+    const carries = (port) => port.label || CARRIES[port.port_type] || String(port.port_type || "").replace(/_/g, " ");
+    const portOf = (n, name) => (comp(n).ports || []).find(p => p.name === name) || {};
+    const names = (list) => andList(list.map(x => `<b>${esc(x)}</b>`));
+    const plain = (t) => String(t || "").replace(/\{\{[A-Za-z0-9_]+:([^}]+)\}\}/g, "$1");
+    const need = (n, p) => { const r = p.required; if (!r || r === true) return !!r;
+      const q = (comp(n).params || []).find(x => x.key === r.param) || { key: r.param }; const x = Number(val(n, q));
+      return r.op === ">" ? x > r.value : r.op === ">=" ? x >= r.value : x === r.value; };
+    const spec = (n) => (cat.containers || {})[n.type_id] || {};
+    const out = nodes.map(n => {
+      const c = comp(n), lesson = lessons[n.type_id] || {};
+      const ins = (c.ports || []).filter(p => p.direction === "in"), outs = (c.ports || []).filter(p => p.direction === "out");
+      const inLines = ins.map(p => {
+        const from = edges.filter(e => e.target.node === n.id && e.target.port === p.name).map(e => label(byId[e.source.node]));
+        if (from.length) return `<li>${esc(carries(p))}, from ${names(from)}.</li>`;
+        const inside = (spec(n).port_slots || {})[p.name];
+        if (inside) { const ch = (spec(n).children || []).find(x => x.ref === inside) || {};
+          const pn = (cat.components[ch.type_id] || {}).display_name || inside;
+          return need(n, p) ? `<li>${esc(carries(p))}: made inside its own box by the <b>${esc(pn)}</b>.</li>`
+            : `<li>${esc(carries(p))}: not needed here, so the <b>${esc(pn)}</b> in its box is switched off.</li>`; }
+        return need(n, p) ? `<li>${esc(carries(p))}: <b>needed but not connected yet.</b></li>` : "";
+      }).filter(Boolean);
+      const outLines = outs.map(p => {
+        const to = edges.filter(e => e.source.node === n.id && e.source.port === p.name).filter(e => byId[e.target.node])
+          .map(e => `<b>${esc(label(byId[e.target.node]))}</b> (as ${esc(carries(portOf(byId[e.target.node], e.target.port)))})`);
+        if (to.length) return `<li>${esc(carries(p))}, used by ${andList(to)}.</li>`;
+        return p.port_type === "metric" ? `<li>${esc(carries(p))}: for you to read; no other part needs them.</li>` : `<li>${esc(carries(p))}: nothing on the canvas uses this yet.</li>`;
+      });
+      const why = whyHere(n) || lesson.role || "";
+      const e = ex[n.type_id];
+      const rows = [
+        ["Why it is here", esc(why || first(c.description))],
+        ["Its role", `${esc(stageName(n) ? stageName(n) + " stage. " : "")}${esc(sentences(c.description, 2))}`],
+        ["What it takes in", inLines.length ? `<ul>${inLines.join("")}</ul>` : "Nothing: it is a starting point of the design."],
+        ["What it does with it", esc(lesson.plain ? sentences(plain(lesson.plain), 2) : sentences(c.description, 3)) + (e && e.out ? `<br><span class="dim">Example: ${esc(e.in && e.in !== "—" ? e.in + " → " : "")}${esc(String(e.out).slice(0, 240))}</span>` : "")],
+        ["What it gives out, and to whom", outLines.length ? `<ul>${outLines.join("")}</ul>` : "Nothing: it is an end point of the design (a result you read)."],
+      ];
+      return `<h3>${esc(label(n))}</h3>${table(["", ""], rows.map(([k, v]) => [`<b>${esc(k)}</b>`, v]))}${piecesHtml(o, n, byId, comp, label, val)}`;
+    });
+    return out.join("");
+  }
+  function piecesHtml(o, n, byId, comp, label, val) {
+    const cat = o.cat, spec = (cat.containers || {})[n.type_id];
+    if (!spec || !(spec.children || []).length) return "";
+    let state = []; try { state = o.A.boxSlots(o.graph, cat, n); } catch (e) {}
+    const st = Object.fromEntries(state.map(x => [x.ref, x]));
+    const pname = (ref) => { const ch = spec.children.find(x => x.ref === ref) || {}; const t = (st[ref] || {}).type_id || ch.type_id; return (cat.components[t] || {}).display_name || ref; };
+    const rel = spec.relations || [];
+    const edges = o.graph.edges || [];
+    const rows = spec.children.map(ch => {
+      const s = st[ch.ref] || {}, t = s.type_id || ch.type_id, ct = cat.components[t] || {};
+      let on = "In use.";
+      if (s.external) {
+        const port = Object.keys(spec.port_slots || {}).find(k => spec.port_slots[k] === ch.ref);
+        const src = edges.filter(e => e.target.node === n.id && e.target.port === port).map(e => label(byId[e.source.node]));
+        on = `Not used inside the box: ${andList(src) || "a connected part"} plays this role instead.`;
+      } else if (s.active === false && ch.active_when) {
+        const c = ch.active_when, p = (comp(n).params || []).find(x => x.key === c.param) || { key: c.param, label: c.param };
+        const words = { ">": "is above", ">=": "is at least", "==": "is" }[c.op] || c.op;
+        on = `Off in this design: it is used only when "${p.label || p.key}" ${words} ${c.value}, and here it is ${JSON.stringify(val(n, p))}.`;
+      }
+      if (t !== ch.type_id) on += ` You swapped in ${ct.display_name || t}.`;
+      const changed = Object.entries(s.params || {}).map(([k, v]) => { const q = (ct.params || []).find(x => x.key === k); return q && JSON.stringify(q.default) !== JSON.stringify(v) ? `"${q.label || k}" ${JSON.stringify(v)}` : ""; }).filter(Boolean);
+      if (changed.length) on += ` Settings you changed: ${changed.join(", ")}.`;
+      const ins = rel.filter(r => r.to === ch.ref).map(r => `${esc(r.label)}, from <b>${esc(pname(r.from))}</b>`);
+      const port = Object.keys(spec.port_slots || {}).find(k => spec.port_slots[k] === ch.ref);
+      const outs = rel.filter(r => r.from === ch.ref).map(r => `${esc(r.label)}, to <b>${esc(pname(r.to))}</b>`);
+      const role = { trainable: "Trained: training changes its weights.", frozen: "Frozen: its weights never change.", synced: "A copy that receives the new weights after each training step.", noweights: "Code or data, with no model weights." }[ch.role] || "";
+      return [`<b>${esc(ct.display_name || ch.ref)}</b>`, `${esc(ch.why || ct.description || "")} ${esc(role)}<br><i>${esc(on)}</i>`,
+        ins.length ? ins.join("; ") : (port && !s.external ? "the part's own input of the same name" : "it starts from the part's inputs and settings, not from another piece"),
+        outs.length ? outs.join("; ") : "its result leaves the box as the part's output, described above"];
+    });
+    return `<p class="intro">${esc(label(n))} opens into a box${spec.title ? ` titled “${esc(spec.title.replace(/:$/, ""))}”` : ""}. These are the pieces inside it, as they are in this design.</p>`
+      + table(["Piece", "What it is for, and whether it is used here", "What it takes, and from which piece", "What it gives, and to which piece"], rows);
+  }
   // ------------------------------------------------------------------ logical design
   function logical(o) {
     FIG = 0;
@@ -152,7 +240,8 @@ ${o.experiment && (o.experiment.rounds || []).length ? `${H("Experiment log")}${
 ${H("Stages")}${intro("The work happens in stages, and every component belongs to one of them. Data comes first, then the models, then the reward that scores the model's work, then the trainer that changes the model, and last the evaluation that measures the result. The picture shows the stages in that order with the components of each one, and the table says what each stage is for.")}${figure(stagePic, "The stages of this architecture, in the order the work flows, with their components.")}${table(["Stage", "What happens in it", "Components"], stageRows)}
 ${H("Components and their settings")}<p class="intro">This section describes every component, stage by stage, and then lists its settings. A setting nobody changed shows its default.</p>${stageText}${figure(compPic, "Every component under its stage, with what it does in one line.")}${table(["Component", "Stage", "Settings", "What it does"], compRows)}${(() => { const b = typeof RLScore !== "undefined" && RLScore.breakdown(nodes, (t) => cat.components[t]); if (!b) return "";
   return `<h3>How an agent run's score is made</h3><p class="intro">One run of the agent gets one score, and GRPO compares the tries of the same task by it. The score adds up these terms, each with its weight, from the parts on the canvas: <code>${esc(b.final)}</code></p>${table(["Term", "From", "Weight", "What it adds"], b.terms.map(t => [`<b>${esc(t.name)}</b>`, esc(t.part + (t.present ? "" : " (not in this design)")), esc(String(t.weight)), esc(t.what + (t.note ? " " + t.note : ""))]))}<ul>${b.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`; })()}${explRows.length ? `<h3>What the chosen settings compute</h3><p class="intro">Some settings choose a formula, such as how the per-turn scores of a run are combined into one score. This table gives the formula and the meaning of each choice made in this design.</p>${table(["Component", "Setting", "Chosen", "What it computes"], explRows)}` : ""}
-${subs ? `<h3>Components made of modules</h3>${intro("Some components are made of smaller modules. A module is <i>trained</i> when training changes its weights, <i>frozen</i> when its weights never change, <i>receives new weights</i> when it is a copy updated after each training step, and <i>code or data</i> when it has no model weights at all.")}${subs}` : ""}
+${H("Every part: why it is here, what it takes and what it gives")}${intro("This section goes through the parts one by one. For each it says why the design has it, the role it plays, what it takes in and from which part, what it does with it, and what it gives out and which part uses that. For a part that opens into a box, a second table does the same for every piece inside the box, as it is set up in this design, including pieces that are switched off.")}${partsHtml(o, nodes, edges, comp, label, val, stageName)}
+${false && subs ? `<h3>Components made of modules</h3>${intro("Some components are made of smaller modules. A module is <i>trained</i> when training changes its weights, <i>frozen</i> when its weights never change, <i>receives new weights</i> when it is a copy updated after each training step, and <i>code or data</i> when it has no model weights at all.")}${subs}` : ""}
 ${agentic && o.agenticCfg ? H("The reward function") + rewardHtml(o) : ""}
 ${H("Connections")}${intro(`Each arrow in the diagram moves one kind of data from one component to another. Of the ${edges.length} arrows, ${andList(kindCount)}. The picture groups the arrows by what they carry, so you can see at once where, for example, every reward ends up. The table lists every arrow with its number.`)}${figure(connPic, "The connections grouped by what they carry: each box is the receiving component, with the sender under it.")}${table(["#", "From", "To", "Carries"], conns)}
 

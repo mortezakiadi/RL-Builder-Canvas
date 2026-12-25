@@ -1006,7 +1006,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=126";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=127";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1317,7 +1317,7 @@
     const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
     const [achAll, dataExamples, examples, whyAll] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json"), getJson("why_rl.json")]);
     let agenticCfg = null; try { const mm = RLInfra.build(graph, cat, settingsFor(name)); agenticCfg = mm.files["agentic/agentic.json"] ? JSON.parse(mm.files["agentic/agentic.json"]) : null; } catch (e) {}
-    const extra = { agenticCfg, scenario, experiment: scenario ? experiments[scenario.id] : null, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
+    const extra = { agenticCfg, scenario, experiment: scenario ? experiments[scenario.id] : null, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, lessons, path: scenario ? paths.find(x => x.id === scenario.id) || null : null, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();

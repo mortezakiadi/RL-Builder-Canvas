@@ -151,10 +151,10 @@
             if (!n || !n.container || !n.container.rl) { res.push({ ok: false, msg: "Not a part with a box" }); return; }
             if (a.type_id && !replaceSlot(n, a.ref, a.type_id)) { res.push({ ok: false, msg: "That cannot go in this slot" }); return; }
             if (a.params) n.container.params[a.ref] = { ...(n.container.params[a.ref] || {}), ...a.params };
-            n.container.expanded = true; res.push({ ok: true, msg: `${nodeName(n.id)}: ${a.ref} slot updated` });
+            openBox(n, true); res.push({ ok: true, msg: `${nodeName(n.id)}: ${a.ref} slot updated` });
           } else if (a.type === "select") {
             const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
-            if (a.open && n.container) n.container.expanded = true;
+            if (a.open && n.container) openBox(n, true);
             focusNode(n.id); res.push({ ok: true, msg: `Selected ${nodeName(n.id)}: its settings are in the Properties panel` });
           } else if (a.type === "delete") {
             const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
@@ -1565,7 +1565,7 @@
     const toggle = e.target.closest('[data-role="expand"]');
     if (toggle) {
       const node = nodeById(toggle.dataset.node);
-      if (node && node.container) { node.container.expanded = !node.container.expanded; render(); emitChange(); }
+      if (node && node.container) { openBox(node, !node.container.expanded); render(); emitChange(); }
       e.stopPropagation();
       return;
     }
@@ -2166,7 +2166,7 @@
     body.appendChild(sectionLabel(comp(node.type_id).method ? "Inside this trainer (one GPU job)" : "Inside this part"));
     if (!node.container.expanded) {
       const b = document.createElement("button"); b.className = "tb"; b.style = "width:100%;margin-bottom:6px";
-      b.textContent = "▸ Show the box on the canvas"; b.onclick = () => { node.container.expanded = true; render(); emitChange(); renderProps(); };
+      b.textContent = "▸ Show the box on the canvas"; b.onclick = () => { openBox(node, true); render(); emitChange(); renderProps(); };
       body.appendChild(b);
     }
     const live = node.type_id === "trajectory_reward" && window.RLScore ? (window.RLScore.breakdown(design.nodes, comp) || {}).stages : null;
@@ -2662,6 +2662,29 @@
   // between them and above them so their lines rise straight into it instead of bunching up.
   const SAT_GAP_X = 70, SAT_GAP_Y = 120;
   function nodeH(n) { return cardH(n) + (runResults[n.id] ? 38 : 0) + boxHeight(n); }
+  // Opening a box makes it taller, so parts underneath it in the same column move down until they
+  // clear it (each one pushing the next). Closing it moves back the parts it pushed, unless the
+  // person has moved them since.
+  function openBox(node, open) {
+    if (!node || !node.container) return;
+    const was = !!node.container.expanded;
+    node.container.expanded = open;
+    if (open && !was) {
+      const pushed = [];
+      const below = design.nodes.filter(n => n !== node && n.x < node.x + NODE_W && n.x + NODE_W > node.x && n.y >= node.y)
+        .sort((a, b) => a.y - b.y);
+      let floor = node.y + nodeH(node) + ROW_GAP;
+      below.forEach(n => {
+        if (n.y >= floor) return;
+        const dy = floor - n.y; n.y += dy; pushed.push({ id: n.id, dy, y: n.y });
+        floor = n.y + nodeH(n) + ROW_GAP;
+      });
+      node.container._pushed = pushed;
+    } else if (!open && was) {
+      (node.container._pushed || []).forEach(p => { const n = nodeById(p.id); if (n && n.y === p.y) n.y -= p.dy; });
+      delete node.container._pushed;
+    }
+  }
   function isAddonEdge(e) { return e.target.port === "in_addons"; }
   // Lay out the given nodes; returns the height used. (ox, oy) is the top-left corner.
   function layoutNodes(ids, ox, oy) {
@@ -3239,7 +3262,7 @@
       const [id, ref] = String(k).split(".");
       const n = nodeById(id); if (!n) return;
       nodes.add(id);
-      if (ref) { slots.add(id + "." + ref); if (n.container && n.container.rl) n.container.expanded = true; }
+      if (ref) { slots.add(id + "." + ref); if (n.container && n.container.rl) openBox(n, true); }
       if (i) { const prev = String(ch[i - 1]); pairs.push([prev.split(".")[0], id]); links.push([prev, String(k)]); }
     }));
     // by part type (Ask answers, lessons), with their direct neighbours, or along every line between them

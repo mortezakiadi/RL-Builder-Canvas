@@ -204,6 +204,34 @@
     "interpretation": "The 'wrong' half works. The 'believable' half is where they differ: 24 options Fable calls believable, Sonnet does not, and only 2 the other way. Sonnet rejects an option as 'a different kind of thing' whenever it names another service or a feature from another part of the topic.",
     "decision": "Rework the believable question first, then measure again. The code check stays: it caught both unit restatements with no false alarm.",
     "evidence": "Post-Training-with-RL docs/15-experiment-split-judge.md, tools/round5.py, labeling/round5_judge.json, results/exp5_summary.json."
+   },
+   {
+    "n": 6,
+    "status": "done",
+    "title": "Can rewording the believable question reach the bar?",
+    "hypothesis": "Sonnet was stricter than Fable on 'believable'. A question that answers yes by default and accepts another AWS service or a near-miss number from the same topic should close the gap.",
+    "change": "No training. Only the believable question is rewritten. The judge is run twice on the same 40 answers to see its agreement with itself.",
+    "control": "Fable's round 4 labels, and round 5's wording.",
+    "metric": "Agreement with Fable on the combined verdict and on each half; Sonnet against itself.",
+    "win_if": "Unchanged: at least 80% agreement with Fable on the combined verdict.",
+    "runs": [
+     {
+      "label": "Round 5 wording",
+      "extra": "believable half agrees on 26 of 40 items; Sonnet stricter (24 options against 2)"
+     },
+     {
+      "label": "New wording, pass a",
+      "extra": "combined 29 of 40; believable 24 of 40; Sonnet now more lenient (5 options against 17)"
+     },
+     {
+      "label": "New wording, pass b",
+      "extra": "combined 29 of 40; believable 26 of 40; Sonnet against itself 34 of 40 on believable, 37 of 40 on wrong"
+     }
+    ],
+    "result": "72.5% combined in both passes, under the 80% bar. The rewording moved Sonnet from too strict to too lenient without raising the agreement.",
+    "interpretation": "Two wordings on either side of Fable both land near 65% on the believable half, so the two models disagree on a judgment call rather than on a badly worded question. The wrong half is steady over three passes.",
+    "decision": "Put the 'wrong' half and the same-amount code check into the reward; keep 'believable' in the report only until a person labels the options the two judges disagree on.",
+    "evidence": "Post-Training-with-RL docs/16-experiment-believable-question.md, labeling/round6a_judge.json, labeling/round6b_judge.json."
    }
   ]
  }

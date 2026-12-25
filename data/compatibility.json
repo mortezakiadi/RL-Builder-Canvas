@@ -37,7 +37,8 @@
   "addon",
   "constraint",
   "agent",
-  "sandbox"
+  "sandbox",
+  "trajectories"
  ],
  "allow": {
   "text": [
@@ -194,6 +195,9 @@
   ],
   "sandbox": [
    "sandbox"
+  ],
+  "trajectories": [
+   "trajectories"
   ]
  },
  "flow": {
@@ -277,6 +281,7 @@
   "env->env": "data",
   "env->addon": "control",
   "agent->agent": "data",
-  "sandbox->sandbox": "data"
+  "sandbox->sandbox": "data",
+  "trajectories->trajectories": "data"
  }
 }

@@ -1006,7 +1006,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=118";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=119";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1147,7 +1147,14 @@
     log.querySelectorAll(".ch-try").forEach(b => b.onclick = () => { $("ch-input").value = b.textContent; $("ch-form").requestSubmit(); });
     log.querySelectorAll(".ch-chip").forEach(c => {
       c.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ type: c.dataset.part, composite: false })));
-      c.onclick = () => showLesson(c.dataset.part);
+      // On the canvas: light it up with the lines to its neighbours. Not on it: open its lesson.
+      c.onclick = (e) => {
+        const id = c.dataset.part;
+        if (e.target.classList.contains("ch-chip-l") || !graph.nodes.some(n => n.type_id === id)) return showLesson(id);
+        if (infraOn) setView("pipeline");
+        log.querySelectorAll(".ch-show.on, .ch-chip.on").forEach(x => x.classList.remove("on")); c.classList.add("on");
+        send("highlight", { label: (cat.components[id] || {}).display_name || "", types: [id], neighbors: true });
+      };
     });
     log.querySelectorAll("[data-act]").forEach(b => b.onclick = () => runChatActions(Number(b.dataset.msg), b.dataset.act));
     log.querySelectorAll("[data-concept]").forEach(a => a.onclick = (e) => { e.preventDefault(); const c = concepts.find(x => x.id === a.dataset.concept); if (c) showAnswer(c.title); });

@@ -3615,9 +3615,15 @@
     "ref": "gym",
     "action": "add",
     "type_id": "gym_environment",
-    "connect_from": [],
+    "connect_from": [
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
     "params": {},
-    "instruction": "Add the gym.",
+    "instruction": "Add the gym and connect the tasks.",
     "explanation": "The shop's 13 services with metrics, logs, deploys and configs, six read-only tools plus submit_diagnosis, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."
    },
    {
@@ -3668,9 +3674,15 @@
     "ref": "steps",
     "action": "add",
     "type_id": "step_reward",
-    "connect_from": [],
+    "connect_from": [
+     {
+      "ref": "runner",
+      "to_port": "in_trajectories",
+      "from_port": "out_trajectories"
+     }
+    ],
     "params": {},
-    "instruction": "Add a step scorer.",
+    "instruction": "Add a step scorer and connect the runner.",
     "explanation": "Credit for looking at the faulty service's own evidence, and a penalty for naming a service it never looked at."
    },
    {
@@ -3715,6 +3727,11 @@
       "ref": "rules",
       "to_port": "in_rewards",
       "from_port": "out_rules"
+     },
+     {
+      "ref": "runner",
+      "to_port": "in_trajectories",
+      "from_port": "out_trajectories"
      }
     ],
     "params": {},
@@ -3861,9 +3878,15 @@
     "ref": "gym",
     "action": "add",
     "type_id": "gym_environment",
-    "connect_from": [],
+    "connect_from": [
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
     "params": {},
-    "instruction": "Add the gym.",
+    "instruction": "Add the gym and connect the tasks.",
     "explanation": "The world, its tools and the grader. The grader runs after the try and is out of the agent's reach."
    },
    {
@@ -3919,6 +3942,11 @@
       "ref": "gym",
       "to_port": "in_rewards",
       "from_port": "out_outcome"
+     },
+     {
+      "ref": "runner",
+      "to_port": "in_trajectories",
+      "from_port": "out_trajectories"
      }
     ],
     "params": {
@@ -4278,9 +4306,15 @@
     "ref": "gym",
     "action": "add",
     "type_id": "gym_environment",
-    "connect_from": [],
+    "connect_from": [
+     {
+      "ref": "tasks",
+      "to_port": "in_tasks",
+      "from_port": "out_tasks"
+     }
+    ],
     "params": {},
-    "instruction": "Add the gym.",
+    "instruction": "Add the gym and connect the tasks.",
     "explanation": "Its grader gives the end-of-task outcome."
    },
    {
@@ -4333,7 +4367,13 @@
     "ref": "steps",
     "action": "add",
     "type_id": "step_reward",
-    "connect_from": [],
+    "connect_from": [
+     {
+      "ref": "runner",
+      "to_port": "in_trajectories",
+      "from_port": "out_trajectories"
+     }
+    ],
     "params": {
      "how": "process reward model"
     },
@@ -4368,6 +4408,11 @@
       "ref": "shaping",
       "to_port": "in_rewards",
       "from_port": "out_shaping"
+     },
+     {
+      "ref": "runner",
+      "to_port": "in_trajectories",
+      "from_port": "out_trajectories"
      }
     ],
     "params": {

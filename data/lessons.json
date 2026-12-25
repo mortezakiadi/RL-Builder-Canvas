@@ -5133,6 +5133,11 @@
    "after": [],
    "before": [
     {
+     "id": "gym_environment",
+     "port": "in_tasks",
+     "n": 3
+    },
+    {
      "id": "grpo_trainer",
      "port": "in_prompts",
      "n": 3
@@ -5204,7 +5209,13 @@
   ],
   "where": {
    "group": "RL · Agentic RL",
-   "after": [],
+   "after": [
+    {
+     "id": "task_set",
+     "port": "in_tasks",
+     "n": 3
+    }
+   ],
    "before": [
     {
      "id": "agent_harness",
@@ -5434,9 +5445,19 @@
    ],
    "before": [
     {
+     "id": "trajectory_reward",
+     "port": "in_trajectories",
+     "n": 3
+    },
+    {
      "id": "grpo_trainer",
      "port": "in_addons",
      "n": 3
+    },
+    {
+     "id": "step_reward",
+     "port": "in_trajectories",
+     "n": 2
     }
    ],
    "scenarios": [
@@ -5454,7 +5475,13 @@
   "order": [],
   "where": {
    "group": "RL · Reward Signals",
-   "after": [],
+   "after": [
+    {
+     "id": "harbor_runner",
+     "port": "in_trajectories",
+     "n": 2
+    }
+   ],
    "before": [
     {
      "id": "trajectory_reward",
@@ -5654,6 +5681,11 @@
     {
      "id": "gym_environment",
      "port": "in_rewards",
+     "n": 3
+    },
+    {
+     "id": "harbor_runner",
+     "port": "in_trajectories",
      "n": 3
     },
     {

@@ -24,10 +24,10 @@ import rl_scenarios as rs
 
 A = "RL · Agentic RL"
 rc.RL_GROUPS.insert(5, (A, "#fb7185", "Training an agent that acts in several steps with tools: the gym it practises in, the sandboxes and runner that hold each try, and how a whole run becomes one reward."))
-for t in ("agent", "sandbox"):
+for t in ("agent", "sandbox", "trajectories"):
     if t not in rc.RL_PORT_TYPES:
         rc.RL_PORT_TYPES.append(t)
-rc.RL_ALLOW.update({"agent": ["agent"], "sandbox": ["sandbox"]})
+rc.RL_ALLOW.update({"agent": ["agent"], "sandbox": ["sandbox"], "trajectories": ["trajectories"]})
 R, F, E = "RL · Reward Signals", "RL · Frameworks & Infra", "RL · Evaluation & Ablation"
 
 # ---------------------------------------------------------------------------- the parts
@@ -41,7 +41,7 @@ comp("task_set", "Agent Tasks", A,
      glyph="steps")
 comp("gym_environment", "Gym (environment)", A,
      "The practice world the agent acts in: the world's data, the tools that read and change it (served over MCP), and the grader that scores a finished try. Open the box to see the four pieces.",
-     [pout("env", "env"), pout("outcome", "reward_fn", label="outcome: the grader's score for a finished try")], "rollout",
+     [pin("tasks", "prompts", label="the tasks, kept as one task folder each"), pout("env", "env"), pout("outcome", "reward_fn", label="outcome: the grader's score for a finished try")], "rollout",
      [text("name", "Gym name", "incident-investigation"), text("tools", "Tools (MCP)", "list_services, get_metrics, search_logs, recent_deploys, get_config, submit_diagnosis"),
       text("world", "World data", "an online shop of 13 services; per incident: 60 minutes of metrics and logs, 24 hours of deploys, every config, one planted fault"),
       text("grader", "Grader", "1.0 right service and cause, 0.4 right service but wrong cause, 0 wrong service or no answer")],
@@ -63,13 +63,14 @@ comp("sandbox_pool", "Sandbox Pool", A,
      ["harbor_runner"], glyph="box")
 comp("harbor_runner", "Runner (Harbor)", A,
      "Runs trials: for each try it starts a sandbox with the gym and the agent, lets the agent work, runs the grader and saves the trajectory with its score. Harbor is the open-source runner from the makers of Terminal-Bench.",
-     [pin("agent", "agent", True), pin("sandbox", "sandbox", True), pout("rollouts", "env", label="scored trajectories, to the trainer's add-ons port")], "rollout",
+     [pin("agent", "agent", True), pin("sandbox", "sandbox", True), pout("rollouts", "env", label="scored trajectories, to the trainer's add-ons port"),
+      pout("trajectories", "trajectories", label="the saved trajectories, for the parts that score them")], "rollout",
      [integer("tries_per_task", "Tries per task (the GRPO group)", 8, 2, 256), text("store", "Where trials are saved", "s3://YOUR_BUCKET/trials/"),
       choice("policy_server", "The agent's model runs on", "vLLM server, weights synced each step", ["vLLM server, weights synced each step", "a hosted model (evaluation only)"])],
      ["grpo_trainer", "trajectory_reward"], glyph="rocket")
 comp("step_reward", "Step Scorer (process reward)", R,
      "Scores each step of a run instead of only the end: was this tool call useful, valid and in the right order? Gives credit to the good steps of a failed run and blame to the bad steps of a lucky one.",
-     [pout("steps", "reward_fn")], "reward",
+     [pin("trajectories", "trajectories", label="the saved trajectories, read one turn at a time"), pout("steps", "reward_fn")], "reward",
      [choice("how", "How each step is scored", "rules in code", ["rules in code", "judge model", "process reward model"]),
       text("checks", "What is checked", "looked at the faulty service's own evidence; never names a service it did not look at; no repeated identical call"),
       num("weight", "Weight", 0.3, 0, 10)],
@@ -93,6 +94,7 @@ comp("agent_constitution", "Constitution for Agents (CAI)", R,
 comp("trajectory_reward", "Trajectory Reward (one score per run)", R,
      "Turns everything scored during one agent run into the single number GRPO compares: the grader's outcome, the step scores, the shaping terms and the rule checks, aggregated over the turns and weighted per objective.",
      [pin("rewards", "reward_fn", True, label="outcome, step scores, shaping, rule checks"), pin("limits", "constraint", label="optional hard limits (Lagrangian)"),
+      pin("trajectories", "trajectories", label="the saved trajectories whose turns are added up"),
       pout("reward", "reward_fn")], "reward",
      [{**choice("aggregate", "Per-step scores over the run", "discounted sum", ["outcome only", "sum", "discounted sum", "mean", "worst step", "last step"]),
        "explain": {
@@ -243,14 +245,14 @@ rs.SCENARIOS.append({
     "steps": [
         step("base", "base_model", {"model_id": "Qwen/Qwen2.5-7B-Instruct", "size_b": 7.6}, "Add the starting model.", "The model inside the agent: Qwen2.5-7B. RL changes only its LoRA weights."),
         step("tasks", "task_set", instruction="Add the tasks.", why="64 incidents to train on and 40 held out, some with faults in services training never showed them in."),
-        step("gym", "gym_environment", instruction="Add the gym.", why="The shop's 13 services with metrics, logs, deploys and configs, six read-only tools plus submit_diagnosis, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."),
+        step("gym", "gym_environment", ["tasks"], instruction="Add the gym and connect the tasks.", why="The shop's 13 services with metrics, logs, deploys and configs, six read-only tools plus submit_diagnosis, and a grader that scores 1, 0.4 or 0. Open the box to see its four pieces."),
         step("agent", "agent_harness", ["gym"], instruction="Add the agent harness and connect the gym.", why="The loop that lets the model call the gym's tools for up to 10 turns. Only the model's own tokens are trained on."),
         step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="One fresh, isolated container per try, started from a queue."),
         step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner (Harbor).", why="Runs 8 tries of each task, grades them and saves each trajectory with its score."),
-        step("steps", "step_reward", instruction="Add a step scorer.", why="Credit for looking at the faulty service's own evidence, and a penalty for naming a service it never looked at."),
+        step("steps", "step_reward", ["runner"], instruction="Add a step scorer and connect the runner.", why="Credit for looking at the faulty service's own evidence, and a penalty for naming a service it never looked at."),
         step("shaping", "reward_shaping", instruction="Add reward shaping.", why="A small cost per tool call and a progress bonus written as a potential difference."),
         step("rules", "agent_constitution", instruction="Add a constitution for the agent.", why="Written rules a Haiku judge checks on every action and on the whole run."),
-        step("traj", "trajectory_reward", ["gym", "steps", "shaping", "rules"], instruction="Combine everything into one score per run.", why="Discounted sum over the turns, then a weighted sum of the objectives."),
+        step("traj", "trajectory_reward", ["gym", "steps", "shaping", "rules", "runner"], instruction="Combine everything into one score per run.", why="Discounted sum over the turns, then a weighted sum of the objectives."),
         step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5, "epochs": 1, "temperature": 1.0, "max_completion_length": 512},
              "Add the GRPO Trainer.", "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 2e-5."),
         step("verl", "fw_verl", instruction="Run it with veRL.", why="veRL's Agent Loop runs multi-turn rollouts with tool calls and the loss mask."),

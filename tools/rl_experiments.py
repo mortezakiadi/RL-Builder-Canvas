@@ -84,6 +84,23 @@ EXPERIMENTS = {
                 "decision": "Rewrite the judge's distractor check as two per-option questions (wrong? believable?) and add a code check that no option restates the answer in other units or words. Measure again before training.",
                 "evidence": "Post-Training-with-RL docs/14-experiment-distractor-judge.md, labeling/round4_fable.json, labeling/round4_judge.json.",
             },
+            {
+                "n": 5, "status": "done",
+                "title": "Does splitting the distractor question make the judge agree with Fable?",
+                "hypothesis": "Round 4's single question mixed two faults. Asked separately for each wrong option (is it wrong? is it believable?), the Sonnet judge should agree with Fable's round 4 labels.",
+                "change": "No training. The judge asks two questions per wrong option and the step gets two checks, one per question. A new code check fails a wrong option that gives the answer's amount in other units, such as '1 day' for '24 hours'.",
+                "control": "Fable's round 4 labels on the same 40 answers.",
+                "metric": "Agreement with Fable per item on the combined verdict, on each half, and per option.",
+                "win_if": "Set before running: at least 80% agreement on the combined verdict puts the split question into the next training round; less means the half that disagrees most is reworked first.",
+                "runs": [
+                    {"label": "Sonnet, split question", "extra": "3 of 40 acceptable (round 4: 0); 'wrong' half agrees on 36 of 40 items; 'believable' half on 26 of 40"},
+                    {"label": "Code check, same amount in other units", "extra": "flags 2 items, both also flagged by Fable"},
+                ],
+                "result": "Agreement 28 of 40 (70%), up from 62.5% but under the 80% bar. On the 'wrong' half Sonnet and Fable now agree on 112 of 120 options.",
+                "interpretation": "The 'wrong' half works. The 'believable' half is where they differ: 24 options Fable calls believable, Sonnet does not, and only 2 the other way. Sonnet rejects an option as 'a different kind of thing' whenever it names another service or a feature from another part of the topic.",
+                "decision": "Rework the believable question first, then measure again. The code check stays: it caught both unit restatements with no false alarm.",
+                "evidence": "Post-Training-with-RL docs/15-experiment-split-judge.md, tools/round5.py, labeling/round5_judge.json, results/exp5_summary.json.",
+            },
         ],
     },
 }

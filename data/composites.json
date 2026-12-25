@@ -2943,14 +2943,14 @@
    {
     "ref": "gym",
     "type_id": "gym_environment",
-    "dx": 0,
-    "dy": 184,
+    "dx": 230,
+    "dy": 0,
     "params": {}
    },
    {
     "ref": "agent",
     "type_id": "agent_harness",
-    "dx": 230,
+    "dx": 460,
     "dy": 0,
     "params": {}
    },
@@ -2958,48 +2958,48 @@
     "ref": "sandbox",
     "type_id": "sandbox_pool",
     "dx": 0,
-    "dy": 276,
+    "dy": 184,
     "params": {}
    },
    {
     "ref": "runner",
     "type_id": "harbor_runner",
-    "dx": 460,
+    "dx": 690,
     "dy": 0,
     "params": {}
    },
    {
     "ref": "steps",
     "type_id": "step_reward",
-    "dx": 0,
-    "dy": 368,
+    "dx": 920,
+    "dy": 0,
     "params": {}
    },
    {
     "ref": "shaping",
     "type_id": "reward_shaping",
     "dx": 0,
-    "dy": 460,
+    "dy": 276,
     "params": {}
    },
    {
     "ref": "rules",
     "type_id": "agent_constitution",
     "dx": 0,
-    "dy": 552,
+    "dy": 368,
     "params": {}
    },
    {
     "ref": "traj",
     "type_id": "trajectory_reward",
-    "dx": 230,
-    "dy": 92,
+    "dx": 1150,
+    "dy": 0,
     "params": {}
    },
    {
     "ref": "grpo",
     "type_id": "grpo_trainer",
-    "dx": 690,
+    "dx": 1380,
     "dy": 0,
     "params": {
      "num_generations": 8,
@@ -3014,14 +3014,14 @@
     "ref": "verl",
     "type_id": "fw_verl",
     "dx": 0,
-    "dy": 644,
+    "dy": 460,
     "params": {}
    },
    {
     "ref": "gpu",
     "type_id": "gpu_pool",
     "dx": 0,
-    "dy": 736,
+    "dy": 552,
     "params": {
      "gpu": "L40S 48GB",
      "count": 1
@@ -3030,12 +3030,18 @@
    {
     "ref": "eval",
     "type_id": "agent_eval",
-    "dx": 920,
+    "dx": 1610,
     "dy": 0,
     "params": {}
    }
   ],
   "edges": [
+   {
+    "from": "tasks",
+    "from_port": "out_tasks",
+    "to": "gym",
+    "to_port": "in_tasks"
+   },
    {
     "from": "gym",
     "from_port": "out_env",
@@ -3053,6 +3059,12 @@
     "from_port": "out_sandbox",
     "to": "runner",
     "to_port": "in_sandbox"
+   },
+   {
+    "from": "runner",
+    "from_port": "out_trajectories",
+    "to": "steps",
+    "to_port": "in_trajectories"
    },
    {
     "from": "gym",
@@ -3077,6 +3089,12 @@
     "from_port": "out_rules",
     "to": "traj",
     "to_port": "in_rewards"
+   },
+   {
+    "from": "runner",
+    "from_port": "out_trajectories",
+    "to": "traj",
+    "to_port": "in_trajectories"
    },
    {
     "from": "base",
@@ -3150,14 +3168,14 @@
    {
     "ref": "gym",
     "type_id": "gym_environment",
-    "dx": 0,
-    "dy": 184,
+    "dx": 230,
+    "dy": 0,
     "params": {}
    },
    {
     "ref": "agent",
     "type_id": "agent_harness",
-    "dx": 230,
+    "dx": 460,
     "dy": 0,
     "params": {}
    },
@@ -3165,21 +3183,21 @@
     "ref": "sandbox",
     "type_id": "sandbox_pool",
     "dx": 0,
-    "dy": 276,
+    "dy": 184,
     "params": {}
    },
    {
     "ref": "runner",
     "type_id": "harbor_runner",
-    "dx": 460,
+    "dx": 690,
     "dy": 0,
     "params": {}
    },
    {
     "ref": "traj",
     "type_id": "trajectory_reward",
-    "dx": 230,
-    "dy": 92,
+    "dx": 920,
+    "dy": 0,
     "params": {
      "aggregate": "outcome only"
     }
@@ -3187,7 +3205,7 @@
    {
     "ref": "grpo",
     "type_id": "grpo_trainer",
-    "dx": 690,
+    "dx": 1150,
     "dy": 0,
     "params": {
      "num_generations": 8,
@@ -3199,14 +3217,14 @@
     "ref": "verl",
     "type_id": "fw_verl",
     "dx": 0,
-    "dy": 368,
+    "dy": 276,
     "params": {}
    },
    {
     "ref": "gpu",
     "type_id": "gpu_pool",
     "dx": 0,
-    "dy": 460,
+    "dy": 368,
     "params": {
      "gpu": "L40S 48GB",
      "count": 1
@@ -3215,12 +3233,18 @@
    {
     "ref": "eval",
     "type_id": "agent_eval",
-    "dx": 920,
+    "dx": 1380,
     "dy": 0,
     "params": {}
    }
   ],
   "edges": [
+   {
+    "from": "tasks",
+    "from_port": "out_tasks",
+    "to": "gym",
+    "to_port": "in_tasks"
+   },
    {
     "from": "gym",
     "from_port": "out_env",
@@ -3244,6 +3268,12 @@
     "from_port": "out_outcome",
     "to": "traj",
     "to_port": "in_rewards"
+   },
+   {
+    "from": "runner",
+    "from_port": "out_trajectories",
+    "to": "traj",
+    "to_port": "in_trajectories"
    },
    {
     "from": "base",
@@ -3493,14 +3523,14 @@
    {
     "ref": "gym",
     "type_id": "gym_environment",
-    "dx": 0,
-    "dy": 184,
+    "dx": 230,
+    "dy": 0,
     "params": {}
    },
    {
     "ref": "agent",
     "type_id": "agent_harness",
-    "dx": 230,
+    "dx": 460,
     "dy": 0,
     "params": {
      "max_turns": 60
@@ -3510,21 +3540,21 @@
     "ref": "sandbox",
     "type_id": "sandbox_pool",
     "dx": 0,
-    "dy": 276,
+    "dy": 184,
     "params": {}
    },
    {
     "ref": "runner",
     "type_id": "harbor_runner",
-    "dx": 460,
+    "dx": 690,
     "dy": 0,
     "params": {}
    },
    {
     "ref": "steps",
     "type_id": "step_reward",
-    "dx": 0,
-    "dy": 368,
+    "dx": 920,
+    "dy": 0,
     "params": {
      "how": "process reward model"
     }
@@ -3533,14 +3563,14 @@
     "ref": "shaping",
     "type_id": "reward_shaping",
     "dx": 0,
-    "dy": 460,
+    "dy": 276,
     "params": {}
    },
    {
     "ref": "traj",
     "type_id": "trajectory_reward",
-    "dx": 230,
-    "dy": 92,
+    "dx": 1150,
+    "dy": 0,
     "params": {
      "aggregate": "discounted sum",
      "gate_on_success": true
@@ -3549,7 +3579,7 @@
    {
     "ref": "grpo",
     "type_id": "grpo_trainer",
-    "dx": 690,
+    "dx": 1380,
     "dy": 0,
     "params": {
      "num_generations": 8,
@@ -3561,14 +3591,14 @@
     "ref": "verl",
     "type_id": "fw_verl",
     "dx": 0,
-    "dy": 552,
+    "dy": 368,
     "params": {}
    },
    {
     "ref": "gpu",
     "type_id": "gpu_pool",
     "dx": 0,
-    "dy": 644,
+    "dy": 460,
     "params": {
      "gpu": "L40S 48GB",
      "count": 1
@@ -3577,12 +3607,18 @@
    {
     "ref": "eval",
     "type_id": "agent_eval",
-    "dx": 920,
+    "dx": 1610,
     "dy": 0,
     "params": {}
    }
   ],
   "edges": [
+   {
+    "from": "tasks",
+    "from_port": "out_tasks",
+    "to": "gym",
+    "to_port": "in_tasks"
+   },
    {
     "from": "gym",
     "from_port": "out_env",
@@ -3602,6 +3638,12 @@
     "to_port": "in_sandbox"
    },
    {
+    "from": "runner",
+    "from_port": "out_trajectories",
+    "to": "steps",
+    "to_port": "in_trajectories"
+   },
+   {
     "from": "gym",
     "from_port": "out_outcome",
     "to": "traj",
@@ -3618,6 +3660,12 @@
     "from_port": "out_shaping",
     "to": "traj",
     "to_port": "in_rewards"
+   },
+   {
+    "from": "runner",
+    "from_port": "out_trajectories",
+    "to": "traj",
+    "to_port": "in_trajectories"
    },
    {
     "from": "base",

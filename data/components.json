@@ -5349,6 +5349,12 @@
   "icon": "icons/gym_environment.svg",
   "ports": [
    {
+    "name": "in_tasks",
+    "direction": "in",
+    "port_type": "prompts",
+    "label": "the tasks, kept as one task folder each"
+   },
+   {
     "name": "out_env",
     "direction": "out",
     "port_type": "env"
@@ -5592,6 +5598,12 @@
     "direction": "out",
     "port_type": "env",
     "label": "scored trajectories, to the trainer's add-ons port"
+   },
+   {
+    "name": "out_trajectories",
+    "direction": "out",
+    "port_type": "trajectories",
+    "label": "the saved trajectories, for the parts that score them"
    }
   ],
   "related": [
@@ -5641,6 +5653,12 @@
   "description": "Scores each step of a run instead of only the end: was this tool call useful, valid and in the right order? Gives credit to the good steps of a failed run and blame to the bad steps of a lucky one.",
   "icon": "icons/step_reward.svg",
   "ports": [
+   {
+    "name": "in_trajectories",
+    "direction": "in",
+    "port_type": "trajectories",
+    "label": "the saved trajectories, read one turn at a time"
+   },
    {
     "name": "out_steps",
     "direction": "out",
@@ -5851,6 +5869,12 @@
     "direction": "in",
     "port_type": "constraint",
     "label": "optional hard limits (Lagrangian)"
+   },
+   {
+    "name": "in_trajectories",
+    "direction": "in",
+    "port_type": "trajectories",
+    "label": "the saved trajectories whose turns are added up"
    },
    {
     "name": "out_reward",

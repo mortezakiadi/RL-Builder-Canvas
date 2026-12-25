@@ -81,6 +81,21 @@
     return { body, actions };
   }
 
+  // Lower-case display name -> part id, plus the name without its bracket ("gym" for
+  // "Gym (environment)") when no other part shares it.
+  let _names = null;
+  function partNames(cat) {
+    if (_names && _names.cat === cat) return _names.map;
+    const full = {}, base = {};
+    Object.values(cat.components || {}).forEach(c => {
+      const f = String(c.display_name || "").toLowerCase(), b = f.replace(/\s*\(.*\)\s*$/, "");
+      if (f) full[f] = c.id;
+      if (b && b !== f) (base[b] = base[b] || new Set()).add(c.id);
+    });
+    const map = { ...full };
+    Object.entries(base).forEach(([b, ids]) => { if (!(b in full) && ids.size === 1) map[b] = [...ids][0]; });
+    _names = { cat, map }; return map;
+  }
   // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
   function renderBody(text, cat, katex, icons) {
     // Node ids (n7) mean nothing to the reader: drop them if the model slips.
@@ -94,6 +109,10 @@
     const math = [];
     let s = String(text || "").replace(/\$\$([\s\S]+?)\$\$/g, (m0, t) => { math.push([t, true]); return `\u0000M${math.length - 1}\u0000`; })
       .replace(/\$([^$\n]+?)\$/g, (m0, t) => { math.push([t, false]); return `\u0000M${math.length - 1}\u0000`; });
+    // A part named in bold ("**Sandbox Pool**", "**Gym**") becomes its chip too, so every part the
+    // reply names can be clicked and found, even when the model forgot to write [[part_id]].
+    const names = partNames(cat);
+    s = s.replace(/\*\*([^*\n]{2,60})\*\*/g, (m0, t) => { const id = names[t.trim().toLowerCase()]; return id ? `[[${id}]]` : m0; });
     s = esc(s);
     s = s.replace(/```([\s\S]*?)```/g, (m0, c) => `<pre class="ch-code">${c.replace(/^\w*\n/, "")}</pre>`)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -101,7 +120,7 @@
       .replace(/\[\[([a-z0-9_]+)\]\]/g, (m0, id) => {
         const ct = cat.components[id];
         if (!ct) return `<code>${id}</code>`;
-        return `<span class="ch-chip" draggable="true" data-part="${id}" title="Drag onto the canvas, or click to see its lesson"><img src="${icons}/${id}.svg" alt="">${esc(ct.display_name)}</span>`;
+        return `<span class="ch-chip" draggable="true" data-part="${id}" title="Click to find it on the canvas, or drag it onto the canvas"><img src="${icons}/${id}.svg" alt="">${esc(ct.display_name)}<i class="ch-chip-l" title="Open its lesson">📘</i></span>`;
       });
     const lines = s.split("\n"); let html = "", list = null;
     lines.forEach(l => {

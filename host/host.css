@@ -267,3 +267,5 @@ main { display: flex; }
 .exp-round.running { border-color: #f59e0b; } .exp-round.planned { opacity: .8; border-style: dashed; }
 .exp-head { display: flex; justify-content: space-between; gap: 8px; } .exp-status { font-size: 11px; color: var(--text2); white-space: nowrap; }
 .exp-round p { margin: 4px 0; } .exp-table { border-collapse: collapse; margin: 6px 0; font-size: 12px; } .exp-table td, .exp-table th { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }
+
+.ch-reads { font-size: 11px; color: #94a3b8; margin-bottom: 6px; }

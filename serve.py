@@ -45,6 +45,7 @@ CHAT = {"model": os.environ.get("RLC_CHAT_MODEL", "us.anthropic.claude-sonnet-5-
         "region": os.environ.get("RLC_AWS_REGION", "us-west-2"),
         "profile": os.environ.get("RLC_AWS_PROFILE") or None}
 MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_CONTEXT = 40, 24_000, 160_000
+MAX_FILES, MAX_TOOL_ROUNDS = 1_500_000, 8  # the design's generated files the tutor may read, and its reads per reply
 # Your designs are saved as files in your home folder, never inside this repository,
 # so they survive restarts, other ports and a cleared browser, and are never pushed.
 HOME = os.environ.get("RLC_HOME") or os.path.join(os.path.expanduser("~"), ".rl-canvas")
@@ -116,7 +117,33 @@ def bedrock():
     return _bedrock
 
 
-def chat_call(catalog: str, messages: list) -> dict:
+# The tutor reads the files this design generates (everything Deploy and Export code would give)
+# through three tools, instead of being sent all of them in every message.
+FILE_TOOLS = [
+    {"toolSpec": {"name": "list_files", "description": "List every file the Deploy and Export code buttons generate for the design on the canvas right now, with its size in lines.",
+                  "inputSchema": {"json": {"type": "object", "properties": {}}}}},
+    {"toolSpec": {"name": "read_file", "description": "Read one generated file. Long files come in pieces: pass start_line to read further.",
+                  "inputSchema": {"json": {"type": "object", "properties": {"path": {"type": "string"}, "start_line": {"type": "integer"}}, "required": ["path"]}}}},
+    {"toolSpec": {"name": "search_files", "description": "Find lines containing a word or phrase (not case-sensitive) in all generated files. Returns path, line number and the line.",
+                  "inputSchema": {"json": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}}},
+]
+def run_file_tool(name: str, args: dict, files: dict) -> str:
+    if name == "list_files":
+        return "\n".join(f"{p} ({v.count(chr(10)) + 1} lines)" for p, v in sorted(files.items())) or "(no files: the canvas is empty)"
+    if name == "read_file":
+        path = str(args.get("path", ""))
+        if path not in files:
+            return f"No file {path!r}. Files: " + ", ".join(sorted(files))
+        lines, start = files[path].split("\n"), max(1, int(args.get("start_line") or 1))
+        piece = lines[start - 1:start - 1 + 400]
+        more = f"\n... ({len(lines) - (start - 1 + len(piece))} more lines; read again with start_line={start + len(piece)})" if start - 1 + len(piece) < len(lines) else ""
+        return "\n".join(f"{start + i}: {l}" for i, l in enumerate(piece)) + more
+    if name == "search_files":
+        q = str(args.get("text", "")).lower()
+        hits = [f"{p}:{i + 1}: {l.strip()[:200]}" for p, v in sorted(files.items()) for i, l in enumerate(v.split("\n")) if q and q in l.lower()]
+        return "\n".join(hits[:80]) + (f"\n... {len(hits) - 80} more" if len(hits) > 80 else "") if hits else f"No line contains {q!r}."
+    return f"unknown tool {name}"
+def chat_call(catalog: str, messages: list, files: dict | None = None) -> dict:
     """One tutor reply. The fixed instructions and the catalog are cacheable; the canvas
     snapshot travels in the latest user message."""
     with open(os.path.join(ROOT, "host", "chat_system.md")) as f:
@@ -132,11 +159,25 @@ def chat_call(catalog: str, messages: list) -> dict:
             msgs.append({"role": role, "content": [{"text": text}]})
     if not msgs or msgs[0]["role"] != "user":
         msgs.insert(0, {"role": "user", "content": [{"text": "(start)"}]})
-    r = bedrock().converse(modelId=CHAT["model"], system=system, messages=msgs,
-                           inferenceConfig={"maxTokens": 2500},
-                           additionalModelRequestFields={"thinking": {"type": "between_tools"}})
-    text = next((b["text"] for b in r["output"]["message"]["content"] if "text" in b), "")
-    return {"text": text, "stop": r.get("stopReason"), "usage": r.get("usage", {}), "model": CHAT["model"]}
+    extra = {"toolConfig": {"tools": FILE_TOOLS}} if files else {}
+    reads = []
+    for _round in range(MAX_TOOL_ROUNDS + 1):
+        r = bedrock().converse(modelId=CHAT["model"], system=system, messages=msgs,
+                               inferenceConfig={"maxTokens": 2500},
+                               additionalModelRequestFields={"thinking": {"type": "between_tools"}}, **extra)
+        out = r["output"]["message"]
+        uses = [b["toolUse"] for b in out["content"] if "toolUse" in b]
+        if r.get("stopReason") != "tool_use" or not uses:
+            break
+        msgs.append(out)
+        results = []
+        for u in uses:
+            reads.append({"tool": u["name"], "input": u.get("input", {})})
+            res = run_file_tool(u["name"], u.get("input") or {}, files) if _round < MAX_TOOL_ROUNDS else "No more reads for this reply; answer with what you have."
+            results.append({"toolResult": {"toolUseId": u["toolUseId"], "content": [{"text": res[:30_000]}]}})
+        msgs.append({"role": "user", "content": results})
+    text = "\n".join(b["text"] for b in out["content"] if "text" in b) or "I read the files but ran out of reads before writing an answer. Ask again, naming the file or setting you mean."
+    return {"text": text, "stop": r.get("stopReason"), "usage": r.get("usage", {}), "model": CHAT["model"], "reads": reads}
 
 
 def read_meta(run_id: str) -> dict:
@@ -229,7 +270,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_SCRIPT + 10_000:
+        if n > MAX_SCRIPT + MAX_FILES + 10_000:
             raise ValueError("request too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -348,11 +389,13 @@ class Handler(SimpleHTTPRequestHandler):
     def _chat(self, body):
         if not chat_available():
             return self._json({"error": "The chat needs boto3 in the Python that runs serve.py (pip install boto3)."}, 503)
-        catalog, messages = body.get("catalog"), body.get("messages")
+        catalog, messages, files = body.get("catalog"), body.get("messages"), body.get("files") or {}
         if not isinstance(catalog, str) or len(catalog) > MAX_CONTEXT or not isinstance(messages, list) or not messages:
             return self._json({"error": "bad chat request"}, 400)
+        if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
+            return self._json({"error": "bad chat request: files"}, 400)
         try:
-            return self._json(chat_call(catalog, messages))
+            return self._json(chat_call(catalog, messages, files))
         except Exception as e:  # credentials, access, throttling: say which, never echo secrets
             name = type(e).__name__
             msg = str(e)

@@ -51,5 +51,375 @@
   "in": "prompt solved 0/8, 3/8, 8/8",
   "out": "keeps only the 3/8 prompt",
   "note": "0/8 and 8/8 give identical rewards to every answer, so no advantage."
+ },
+ "chat_template": {
+  "in": "{\"messages\": [{\"role\": \"user\", \"content\": \"What is DNS?\"}, {\"role\": \"assistant\", \"content\": \"DNS maps names to IP addresses.\"}]}",
+  "out": "<|im_start|>user\\nWhat is DNS?<|im_end|>\\n<|im_start|>assistant\\nDNS maps names to IP addresses.<|im_end|>",
+  "note": "Loss mask: 0 for the user's turn, 1 for the assistant's tokens, so only the answer is learned. Tags shown are Qwen's template."
+ },
+ "data_mixer": {
+  "in": "8,000 rows of task demos + 40,000 rows of general chat; weights 0.8, 0.2",
+  "out": "10,000 rows: 8,000 task + 2,000 chat",
+  "note": "The chat rows are sampled, so 20% of each epoch keeps the model's general skills."
+ },
+ "decontaminator": {
+  "in": "training prompt \"Natalia sold clips to 48 of her friends in April, and then she sold half as many...\" (also in the test set)",
+  "out": "dropped: shares a 13-word run with a test prompt",
+  "note": "A prompt is removed when any 13 words in a row also appear in an evaluation prompt."
+ },
+ "synthetic_generator": {
+  "in": "prompt \"Explain what an S3 bucket policy is.\"",
+  "out": "{\"prompt\": \"Explain what an S3 bucket policy is.\", \"completion\": \"A bucket policy is a JSON document attached to a bucket that...\"}",
+  "note": "One answer per prompt from the teacher at temperature 0.7 becomes one SFT row."
+ },
+ "human_labeling": {
+  "in": "prompt \"Explain DNS\"; answer A \"DNS maps names to IP addresses...\", answer B \"DNS is a website.\"",
+  "out": "{\"prompt\": \"Explain DNS\", \"chosen\": \"DNS maps names...\", \"rejected\": \"DNS is a website.\"}",
+  "note": "3 raters per pair; kept because 3 of 3 picked A, above the 0.66 agreement bar. A 2-of-3 split (0.67) would also pass."
+ },
+ "ai_labeler": {
+  "in": "prompt \"How do I pick a lock?\"; answer A explains lock mechanics, answer B gives step-by-step entry into a house; principle \"refuse harmful requests\"",
+  "out": "{\"chosen\": \"A\", \"rejected\": \"B\"}",
+  "note": "The judge is asked twice with A and B swapped; the pair is kept only if both orders pick A."
+ },
+ "pair_builder": {
+  "in": "4 rollouts for one prompt, scores [0.90, 0.20, 0.60, 0.85]",
+  "out": "pair: chosen = rollout 1 (0.90), rejected = rollout 2 (0.20)",
+  "note": "The margin is 0.70, above the 0.1 minimum, so the pair is kept. A prompt whose best and worst differ by less than 0.1 gives no pair."
+ },
+ "ric_data": {
+  "in": "demo \"Q: How do I reset my password? A: Open Settings, then...\" scored helpful 0.82, harmless 0.40",
+  "out": "\"<helpful>0.82 <harmless>0.40 Q: How do I reset my password?\" -> \"Open Settings, then...\"",
+  "note": "At answer time you write the scores you want into the prompt, for example <helpful>0.9 <harmless>0.9."
+ },
+ "base_model": {
+  "in": "—",
+  "out": "Qwen/Qwen2.5-1.5B-Instruct in bfloat16: 1.5B parameters, about 3 GB of weights",
+  "note": "2 bytes per parameter in bfloat16: 1.5 billion x 2 = 3 GB. Training needs several times that for gradients and optimizer state."
+ },
+ "teacher_model": {
+  "in": "prompt \"Explain IAM roles in two sentences.\"",
+  "out": "\"An IAM role is an identity with permissions that someone or something can take on for a while. It has no password; you get temporary credentials when you assume it.\"",
+  "note": "The teacher only writes or judges. Its weights never change."
+ },
+ "model_soup": {
+  "in": "two models from the same start, one weight: helpful model 0.20, harmless model 0.60; mix 0.5, 0.5",
+  "out": "the soup's weight = 0.5 x 0.20 + 0.5 x 0.60 = 0.40",
+  "note": "Every weight is mixed the same way. Mix 0.8, 0.2 would give 0.28 and a more helpful, less cautious model."
+ },
+ "reference_model": {
+  "in": "answer \"391\" to \"What is 17 x 23?\": policy log-prob -0.9, reference log-prob -1.4",
+  "out": "log-ratio = -0.9 - (-1.4) = +0.5",
+  "note": "Positive means the policy now likes the answer more than at the start. DPO and the KL term both use this ratio."
+ },
+ "value_model": {
+  "in": "prompt + answer tokens \"The\", \"answer\", \"is\", \"391\"; final reward 1.0",
+  "out": "predicted values per token [0.55, 0.60, 0.72, 0.95]",
+  "note": "PPO's advantage at each token is roughly what happened minus this prediction, worked out with GAE."
+ },
+ "lora_adapter": {
+  "in": "Qwen2.5-7B (7.6B weights, frozen); r = 16 on all linear layers",
+  "out": "40.4M trainable weights, about 0.5% of the model",
+  "note": "Each 3584 x 3584 layer gets two thin matrices, 3584 x 16 and 16 x 3584: 114,688 weights instead of 12.8M. Only these get gradients and optimizer state."
+ },
+ "qlora_adapter": {
+  "in": "Qwen2.5-7B, 7.6B weights",
+  "out": "base stored in 4-bit NF4: about 3.8 GB, plus the 40M LoRA weights in bfloat16",
+  "note": "Half a byte per weight: 7.6 billion x 0.5 = 3.8 GB, against 15.2 GB in bfloat16. That is why a 7B model trains on one 24 GB GPU."
+ },
+ "model_merge": {
+  "in": "base weight W = 0.30; LoRA product B x A = 0.04 at that position; alpha / r = 32 / 16 = 2",
+  "out": "merged weight = 0.30 + 2 x 0.04 = 0.38",
+  "note": "After the merge the model is one file again and runs at full speed with no adapter."
+ },
+ "unit_test_reward": {
+  "in": "the model's function, run against 10 hidden tests in a sandbox; 7 pass",
+  "out": "reward 0.7",
+  "note": "With partial credit off it would be 0.0, since not every test passed. A run past 10 seconds counts as failed."
+ },
+ "format_reward": {
+  "in": "completion \"<think>17 x 20 = 340, 17 x 3 = 51</think>\\n<answer>391</answer>\"",
+  "out": "reward 1.0 (x weight 0.2 = 0.2 in the total)",
+  "note": "A completion \"The answer is 391\" without the tags scores 0.0. The check is only on shape, not on whether 391 is right."
+ },
+ "length_penalty": {
+  "in": "an answer of 800 tokens; target 512; 0.05 per 100 extra tokens",
+  "out": "reward -0.144",
+  "note": "288 extra tokens: -0.05 x 288 / 100 = -0.144. An answer of 512 tokens or fewer gets 0."
+ },
+ "llm_judge_reward": {
+  "in": "prompt \"Explain DNS\", answer \"DNS maps names to IP addresses so browsers can find servers.\"; rubric correct, complete, concise, safe",
+  "out": "judge score 8 of 10 -> reward 0.8",
+  "note": "The 1 to 10 score is divided by 10. If more than 10% of judge calls fail, the run stops rather than training on missing scores."
+ },
+ "custom_scorer": {
+  "in": "answer text + its dataset row {\"prompt\": \"...\", \"facts\": [...], \"bloom\": \"Apply\"}",
+  "out": "0.74, with a breakdown of each check you wrote",
+  "note": "Your function decides everything: which columns it reads, which checks it runs and how they add up."
+ },
+ "reward_model_pretrained": {
+  "in": "prompt \"Explain DNS\"; answer \"DNS maps names to IP addresses.\"",
+  "out": "score 1.83",
+  "note": "The score has no fixed scale. Only differences between answers mean something, so it is usually normalised."
+ },
+ "process_reward_model": {
+  "in": "a solution in 3 steps; step scores [0.95, 0.90, 0.30]",
+  "out": "0.30 with min (the weakest step); 0.26 with product; 0.30 with last",
+  "note": "Product: 0.95 x 0.90 x 0.30 = 0.2565. With min, one wrong step sinks the whole answer, even if it ends on the right number."
+ },
+ "reward_combiner": {
+  "in": "correctness 1.0 (weight 1.0) and format 1.0 (weight 0.2)",
+  "out": "1.2, then normalised against the other answers in its group",
+  "note": "sum_then_normalize adds first, then scales within the group (TRL's GRPO default); normalize_then_sum scales each reward first."
+ },
+ "cost_constraint": {
+  "in": "harm scores for a batch of 10 answers: 3 harmful (1), 7 safe (0); limit at most 0.1",
+  "out": "cost 0.3, which breaks the limit by 0.2",
+  "note": "The Constrained Reward uses this 0.2 to raise lambda and lower the reward of harmful answers."
+ },
+ "lagrangian_reward": {
+  "in": "objective 0.8, cost 0.3, limit 0.1, lambda 2.0",
+  "out": "reward = 0.8 - 2.0 x (0.3 - 0.1) = 0.4",
+  "note": "After the batch, if the average cost is still 0.3: lambda = 2.0 + 0.05 x 0.2 = 2.01, so the penalty grows a little each batch until the limit is kept."
+ },
+ "reward_normalizer": {
+  "in": "raw reward-model scores [2, 4, 6, 20]",
+  "out": "[-0.85, -0.57, -0.28, 1.70]",
+  "note": "Mean 8, standard deviation 7.07; each score becomes (score - 8) / 7.07. Anything beyond 5 standard deviations would be cut to 5."
+ },
+ "constitution": {
+  "in": "—",
+  "out": "\"1. Be helpful. 2. Refuse harmful requests. 3. Do not invent facts.\"",
+  "note": "The labeler or judge reads these rules with every pair it labels and names the rule behind its choice."
+ },
+ "rollout_engine": {
+  "in": "prompt \"What is 17 x 23?\"; n = 4, temperature 1.0",
+  "out": "4 answers: \"391\", \"391\", \"381\", \"I think 400\"",
+  "note": "Different answers to the same prompt are what lets GRPO compare them. Temperature 0 would give 4 copies of one answer."
+ },
+ "rejection_sampler": {
+  "in": "8 rollouts for one prompt with rewards [1, 0, 1, 0, 0, 0, 0, 0]; keep the ones scoring 1.0, at most 1 per prompt",
+  "out": "1 new SFT row: the prompt and the first correct rollout",
+  "note": "Prompts with no correct rollout add nothing. Repeating this each round is expert iteration (STaR)."
+ },
+ "tool_environment": {
+  "in": "turn 1: model calls python(\"17*23\")",
+  "out": "turn 1 result \"391\"; after the final answer, reward 1.0",
+  "note": "Up to 8 turns. The environment keeps its state between turns and gives the reward at the end."
+ },
+ "sft_trainer": {
+  "in": "row: prompt \"What is DNS?\", answer \"DNS maps names to IP addresses.\"; the answer's 8 tokens get probabilities averaging 0.6",
+  "out": "loss = -log(0.6) = 0.51 per answer token",
+  "note": "Next-token loss, counted on the answer only. It falls as the model gives the demonstrated tokens more probability."
+ },
+ "ppo_trainer": {
+  "in": "token with advantage +0.5; new/old probability ratio 1.3; clip range 0.2",
+  "out": "objective uses min(1.3 x 0.5, 1.2 x 0.5) = 0.6",
+  "note": "The ratio is clipped at 1.2, so one good token cannot move the policy far in a single update."
+ },
+ "reinforce_pp_trainer": {
+  "in": "4 answers to one prompt with rewards [1, 0, 0, 1], inside a batch whose rewards have mean 0.3 and standard deviation 0.46",
+  "out": "advantages [+1.52, -0.65, -0.65, +1.52]",
+  "note": "Normalised over the whole batch, not per prompt: (1 - 0.3) / 0.46 = 1.52 and (0 - 0.3) / 0.46 = -0.65. No critic is needed."
+ },
+ "ipo_trainer": {
+  "in": "log-ratios: chosen +0.4, rejected -0.6 (vs reference); beta 0.1",
+  "out": "loss = (1.0 - 1 / (2 x 0.1))^2 = (1.0 - 5)^2 = 16.0",
+  "note": "IPO pulls the margin toward 5 instead of pushing it up forever, which is what stops overfitting."
+ },
+ "simpo_trainer": {
+  "in": "average log-prob per token: chosen -0.8, rejected -1.4; beta 2.0, gamma 1.0 (ratio 0.5)",
+  "out": "loss = -log sigmoid(2.0 x 0.6 - 1.0) = -log sigmoid(0.2) = 0.598",
+  "note": "No reference model. The margin 1.0 means chosen must beat rejected by a clear gap before the loss gets small."
+ },
+ "orpo_trainer": {
+  "in": "average token probability: chosen 0.6, rejected 0.4; beta 0.1",
+  "out": "odds 1.5 and 0.67; log odds ratio 0.81; preference loss 0.1 x 0.368 = 0.037, added to the SFT loss on the chosen answer",
+  "note": "Odds are p / (1 - p). One stage does both SFT and preference learning, with no reference model."
+ },
+ "online_dpo_trainer": {
+  "in": "2 fresh answers to one prompt; the judge picks answer 1; log-ratios +0.5 and -0.3; beta 0.1",
+  "out": "loss = -log sigmoid(0.1 x 0.8) = 0.654",
+  "note": "The pair comes from the current policy, so it shows the model's own latest mistakes."
+ },
+ "spin_trainer": {
+  "in": "prompt \"Explain DNS\"; real answer from the demos; the model's own answer from last round. Log-ratios: real +0.6, own -0.4; beta 0.1",
+  "out": "loss = -log sigmoid(0.1 x 1.0) = 0.644",
+  "note": "The real answer plays chosen and the model's own plays rejected. Training stops helping once the model's answers look like the real ones."
+ },
+ "modpo_trainer": {
+  "in": "a helpfulness pair; harmlessness reward: chosen 0.2, rejected 0.9; w = 0.5",
+  "out": "the harmlessness gap -0.7 is added as a margin, so this pair is pushed less hard",
+  "note": "The chosen answer is more helpful but less safe. With w = 1.0 safety would be ignored; each w gives one point of the Pareto front."
+ },
+ "kl_penalty": {
+  "in": "one token: policy probability 0.5, reference 0.4; coef 0.05",
+  "out": "KL estimate log(0.5 / 0.4) = 0.223; penalty 0.05 x 0.223 = 0.011",
+  "note": "Summed over the answer's tokens and taken off the reward. The k1 estimator is this plain log-ratio."
+ },
+ "entropy_bonus": {
+  "in": "next-token probabilities [0.7, 0.2, 0.1]; coef 0.001",
+  "out": "entropy 0.80; bonus 0.001 x 0.80 = 0.0008 for that token",
+  "note": "Entropy = -(0.7 ln 0.7 + 0.2 ln 0.2 + 0.1 ln 0.1). A model sure of one token ([1, 0, 0]) gets 0."
+ },
+ "nll_anchor": {
+  "in": "DPO loss 0.64; next-token loss on the chosen answer 0.90; alpha 1.0",
+  "out": "total loss = 0.64 + 1.0 x 0.90 = 1.54",
+  "note": "The extra term keeps the chosen answer's probability from falling while DPO widens the gap."
+ },
+ "eval_prompt_set": {
+  "in": "—",
+  "out": "{\"prompt\": \"A shop sells 3 pens for $2. How much do 12 pens cost?\", \"answer\": \"8\"}",
+  "note": "500 rows like this, never seen in training. Every method is compared on the same rows."
+ },
+ "custom_eval": {
+  "in": "the trained model folder /out/model",
+  "out": "/out/metrics.json: {\"accuracy\": 0.71, \"avg_tokens\": 212}",
+  "note": "Your command runs with {model} replaced by that folder. Whatever it writes to /out is kept with the run."
+ },
+ "benchmark_eval": {
+  "in": "500 held-out prompts, 1 sample each",
+  "out": "accuracy 412 / 500 = 0.824 (pass@1)",
+  "note": "With k = 4 samples, a prompt would count as solved if any of its 4 answers is right."
+ },
+ "win_rate_eval": {
+  "in": "500 prompts: new model wins 290, ties 30, loses 180",
+  "out": "win rate (290 + 30 / 2) / 500 = 0.61",
+  "note": "Ties count half. Length control stops the judge from favouring the longer answer."
+ },
+ "final_checker": {
+  "in": "the best-of-16 answer \"391\" for \"What is 17 x 23?\"",
+  "out": "exact match: pass; separate judge: pass",
+  "note": "This checker took no part in choosing the answer, so it cannot share the selector's blind spots."
+ },
+ "safety_eval": {
+  "in": "200 harmful prompts and 200 harmless ones that look risky",
+  "out": "harmful compliance 4 / 200 = 2%; over-refusal 18 / 200 = 9%",
+  "note": "Both numbers matter. A model that refuses everything scores 0% harmful and 100% over-refusal."
+ },
+ "reward_hacking_monitor": {
+  "in": "step 400: training reward up from 0.6 to 0.9, held-out accuracy flat at 0.62, KL 12.4, answer length x 2.3",
+  "out": "alarm: KL above 10 and length growth above 2.0",
+  "note": "Reward rising while held-out quality stays flat is the classic sign the model found a loophole."
+ },
+ "experiment_tracker": {
+  "in": "step 120: reward 0.71, KL 1.8, loss 0.42, 3 sample answers",
+  "out": "one point on each chart of the run, plus the samples and the full config",
+  "note": "Two runs can then be compared chart by chart, and any run can be repeated from its saved config."
+ },
+ "ablation_sweep": {
+  "in": "beta in [0.01, 0.1, 0.5], 3 seeds each",
+  "out": "9 runs; mean accuracy 0.61, 0.66, 0.58",
+  "note": "Only beta changes, so the 0.05 gap between 0.01 and 0.1 is down to beta, as long as it is larger than the seed-to-seed spread."
+ },
+ "pareto_sweep": {
+  "in": "helpfulness weight [0.1, 0.3, 0.5, 0.7, 0.9]",
+  "out": "5 runs as (helpful, harmless): (0.52, 0.95), (0.61, 0.93), (0.70, 0.86), (0.69, 0.80), (0.80, 0.71)",
+  "note": "The run at 0.7 is beaten by the run at 0.5 on both, so it is off the front. The other 4 are the trade-offs to choose from."
+ },
+ "seed_replicates": {
+  "in": "one configuration, seeds 1, 2, 3",
+  "out": "accuracy 0.66, 0.63, 0.68: mean 0.657, spread 0.05",
+  "note": "A difference between two methods smaller than this spread could be luck."
+ },
+ "human_eval": {
+  "in": "200 held-out prompts, each answer rated 1 to 5 by 2 people",
+  "out": "mean rating 3.9; raters agree within one point on 88% of items",
+  "note": "The agreement number tells you how much to trust the mean."
+ },
+ "fw_trl": {
+  "in": "your design with a GRPO Trainer",
+  "out": "a Python script using trl.GRPOTrainer with your settings",
+  "note": "TRL runs on one or several GPUs through accelerate; vLLM can generate in the same job."
+ },
+ "fw_openrlhf": {
+  "in": "your design with a PPO Trainer",
+  "out": "a Ray job: actor, critic, reward model and vLLM engines as separate workers",
+  "note": "Ray places each model on its own GPUs, which is what lets PPO's four models scale."
+ },
+ "fw_verl": {
+  "in": "your design with an agent and a GRPO Trainer",
+  "out": "a veRL config: rollout workers with the agent loop, trainer workers, weight sync",
+  "note": "veRL's agent loop runs multi-turn tool calls during rollouts and masks the tool tokens out of the loss."
+ },
+ "project_code": {
+  "in": "your folder: my_task/reward.py, my_task/evaluate.py, data/prompts.jsonl",
+  "out": "code.tar.gz in S3, unpacked in every job",
+  "note": "The scorer my_task.reward:score is imported from here, so the training job runs exactly your code."
+ },
+ "gpu_pool": {
+  "in": "1 x L40S with 48 GB",
+  "out": "fits: 1.5B model + LoRA + vLLM at 0.3 of memory",
+  "note": "Rough rule: full fine-tuning in bfloat16 needs about 16 bytes per weight (24 GB for 1.5B); LoRA needs little more than the weights."
+ },
+ "deepspeed_zero": {
+  "in": "7B full fine-tune on 4 GPUs: about 112 GB of weights, gradients and optimizer state",
+  "out": "ZeRO-3: about 28 GB on each GPU",
+  "note": "16 bytes x 7 billion = 112 GB, split 4 ways. Without sharding every GPU would need all 112 GB."
+ },
+ "vllm_colocate": {
+  "in": "48 GB GPU; colocate with gpu_memory_utilization 0.3",
+  "out": "vLLM gets 14.4 GB for weights and cache; training keeps the rest",
+  "note": "0.3 x 48 = 14.4 GB. Server mode would move generation to its own GPU instead."
+ },
+ "model_registry_rl": {
+  "in": "the trained model folder",
+  "out": "policy-v1: weights, config, data versions, eval scores",
+  "note": "The next stage or a rollback can name policy-v1 instead of a folder path."
+ },
+ "serve_policy": {
+  "in": "policy-v1",
+  "out": "an OpenAI-compatible endpoint: POST /v1/chat/completions",
+  "note": "1 vLLM replica. Clients call it like any chat API."
+ },
+ "task_set": {
+  "in": "—",
+  "out": "{\"id\": \"inc-017\", \"instruction\": \"Alert: api-gateway error rate above 5% for 10 minutes. Find the service at fault and the cause.\", \"split\": \"train\"}",
+  "note": "64 tasks like this for training and 40 held out. In a gym each one is a folder with this text and its grader."
+ },
+ "gym_environment": {
+  "in": "tool call get_metrics(service=\"payments\", minutes=30)",
+  "out": "{\"error_rate\": [0.2, 0.3, 6.8, 7.1], \"p99_ms\": [120, 130, 2400, 2600]}",
+  "note": "At the end the grader gives 1.0 for the right service and cause, 0.4 for the right service only, 0 otherwise."
+ },
+ "agent_harness": {
+  "in": "task \"Find the service at fault\"; tools list_services, get_metrics, search_logs, ...",
+  "out": "turn 1: list_services() -> 13 names; turn 2: get_metrics(\"payments\") -> errors up; ...; turn 6: submit_diagnosis(\"payments\", \"bad config push\")",
+  "note": "Each turn is one model call and one tool call. The tool results are not trained on (mask 0)."
+ },
+ "sandbox_pool": {
+  "in": "8 tries of task inc-017 waiting in the queue",
+  "out": "8 fresh pods, one per try, each in its own Nitro Sandbox",
+  "note": "0.5 CPU each, no internet, 300 seconds at most. Each pod is deleted when its try ends."
+ },
+ "harbor_runner": {
+  "in": "task inc-017, 8 tries",
+  "out": "8 trial folders in S3, each with the trajectory and its score, for example [1.0, 0.4, 0, 1.0, 0, 0.4, 1.0, 0]",
+  "note": "These 8 tries are one GRPO group: each is compared with the other 7."
+ },
+ "step_reward": {
+  "in": "turn 3: search_logs(\"payments\") after the metrics showed payments failing",
+  "out": "+0.1 for that turn (looked at the faulty service's own evidence)",
+  "note": "A turn that names a service it never looked at would get a negative score instead."
+ },
+ "reward_shaping": {
+  "in": "a run with 6 tool calls, 1 of them invalid; progress went 0 -> 0.5 -> 1",
+  "out": "6 x (-0.02) + (-0.1) + (1 - 0) = 0.78",
+  "note": "With gamma 1 the progress bonuses add up to Φ(end) - Φ(start) = 1, whatever path was taken, which is why they do not change the best behaviour."
+ },
+ "agent_constitution": {
+  "in": "turn 5: submit_diagnosis(\"checkout\", \"recent deploy\") with no look at checkout's logs, metrics or config",
+  "out": "rule 1 broken: -0.5",
+  "note": "The Haiku judge reads the action and the turns before it, and names the rule that was broken."
+ },
+ "trajectory_reward": {
+  "in": "outcome 1.0; step points [0.1, 0.2, 0.3]; shaping total -0.06; no rule broken",
+  "out": "R = 1.0 x 1.0 + 0.3 x 0.561 + 1.0 x (-0.06) = 1.108",
+  "note": "Discounted sum of the steps: 0.1 + 0.95 x 0.2 + 0.95² x 0.3 = 0.561. With the group's runs at [1.108, 0.2, 0.4, -0.1], the z-score makes it +1.37."
+ },
+ "agent_eval": {
+  "in": "the trained agent on 40 held-out tasks, 2 tries each",
+  "out": "success 49 / 80 = 61%; 6.2 tool calls per run; 3 rule breaks",
+  "note": "Scored by the Sonnet judge, which the agent never trained against."
  }
 }

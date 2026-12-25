@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 import rl_catalog as rc  # noqa: E402
 import rl_scenarios as rs  # noqa: E402
 import rl_lessons as rlz  # noqa: E402
+import rl_examples  # noqa: E402
 import rl_agentic  # noqa: E402,F401  (adds the Agentic RL palette to the three modules above)
 import rl_design_patterns  # noqa: E402,F401  (patterns from the public designs, and which scenarios are recipes)
 # The RL Builder carries only the RL palettes. The general AI building blocks live in the
@@ -462,6 +463,7 @@ def main():
     base_paths = [p for p in load("guided_paths.json") if not ({s.get("type_id") for s in p["steps"]} & REMOVED)] if GENERAL else []
     examples = {k: v for k, v in load("data_examples.json").items() if k not in REMOVED} if GENERAL else {}
     examples.update(RL_EXAMPLES)
+    examples.update({k: v for k, v in rl_examples.EXAMPLES.items() if k not in RL_EXAMPLES})
 
     # scenarios -> patterns + guided paths
     patterns, paths, scenarios_out, concept_paths = {}, [], [], {}

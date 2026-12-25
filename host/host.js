@@ -1006,7 +1006,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=122";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=124";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1134,7 +1134,8 @@
     if (msg.role === "note") return `<div class="ch-note">${msg.ok === false ? "⚠ " : "✓ "}${esc(msg.text)}</div>`;
     if (msg.role === "error") return `<div class="ch-note err">${esc(msg.text)}</div>`;
     const { body, actions } = RLChat.parseReply(msg.text);
-    return `<div class="ch-msg bot"><div class="ch-b">${RLChat.renderBody(body, cat, window.katex, "icons", { onCanvas: new Set(graph.nodes.map(n => n.type_id)) })}</div>
+    const readLine = (msg.reads || []).length ? `<div class="ch-reads" title="What the tutor read in your generated files before answering">📂 Checked: ${msg.reads.slice(0, 8).map(esc).join(", ")}${msg.reads.length > 8 ? ` and ${msg.reads.length - 8} more` : ""}</div>` : "";
+    return `<div class="ch-msg bot"><div class="ch-b">${readLine}${RLChat.renderBody(body, cat, window.katex, "icons", { onCanvas: new Set(graph.nodes.map(n => n.type_id)) })}</div>
       ${actions.length ? `<div class="ch-acts">${actions.map((a, k) => `<button class="${a.type === "ask" ? "ch-ask" : (k === 0 ? "primary" : "")}" data-msg="${i}" data-act="${k}" ${msg.done && msg.done.includes(k) ? "disabled" : ""}>${a.type === "ask" ? "💬 " : ""}${msg.done && msg.done.includes(k) ? "✓ " : ""}${esc(a.label || a.text || a.type)}</button>`).join("")}
         ${actions.filter(a => ["add", "connect", "set", "slot"].includes(a.type)).length > 1 ? `<button class="ghost" data-msg="${i}" data-act="all">Do all</button>` : ""}</div>` : ""}</div>`;
   }
@@ -1207,10 +1208,23 @@
     chatBusy = true; drawChat();
     try {
       const msgs = chatLog.filter(m => m.role === "user" || m.role === "assistant").map(m => ({ role: m.role, text: m.text }));
-      const r = await api("api/chat", { method: "POST", body: JSON.stringify({ catalog: chatCatalog(), messages: msgs }) });
-      chatLog.push({ role: "assistant", text: r.text || "(no answer)" });
+      const r = await api("api/chat", { method: "POST", body: JSON.stringify({ catalog: chatCatalog(), messages: msgs, files: chatFiles() }) });
+      const seen = [...new Set((r.reads || []).flatMap(x => x.tool === "read_file" ? [x.input.path] : x.tool === "search_files" ? [`search "${x.input.text}"`] : []))];
+      chatLog.push({ role: "assistant", text: r.text || "(no answer)", reads: seen });
     } catch (e) { chatLog.push({ role: "error", text: e.message }); }
     chatBusy = false; saveChat(); drawChat();
+  }
+  // Every file the Deploy and Export code buttons would produce for the canvas as it is now, so the
+  // tutor reads them (through its file tools) instead of guessing. Token values are blanked first.
+  function chatFiles() {
+    const files = {};
+    try {
+      const name = $("design-name").value || graph.name || "Untitled";
+      const m = RLInfra.build(graph, cat, settingsFor(name)), recipe = RLRecipe.build(graph, cat);
+      Object.assign(files, m.files, { "train_trl.py": RLRecipe.trlScript(recipe), "training-plan.json": JSON.stringify(recipe, null, 2) });
+    } catch (e) { files["(could not build)"] = "The deploy files could not be built for this canvas: " + e.message; }
+    Object.keys(files).forEach(k => { files[k] = String(files[k]).replace(/^(\s*[A-Z0-9_]*(?:TOKEN|SECRET|API_KEY|PASSWORD)[A-Z0-9_]*\s*[=:]\s*)(?!"?REPLACE_ME|"?\$|$)\S.*$/gim, "$1(hidden)"); });
+    return files;
   }
   let _catText = null;
   const chatCatalog = () => (_catText ||= RLChat.catalogText(cat, scenarios, concepts)

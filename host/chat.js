@@ -53,7 +53,9 @@
       if (changed.length) line += ` params changed: ${changed.map(([k, val]) => `${k}=${JSON.stringify(val)}`).join(", ")}`;
       if (n.container && n.container.rl && A) {
         const sl = A.boxSlots(graph, cat, n);
-        if (sl.length) line += ` box: ${sl.map(s => `${s.ref}=${s.type_id}${s.active ? "" : "(off)"}`).join(", ")}`;
+        // The labels the person sees in the open box, with the slot name for links and actions.
+        const title = ((cat.containers || {})[n.type_id] || {}).title || "box";
+        if (sl.length) line += ` box ${n.container.expanded ? "open" : "closed"}, titled "${title}", shows: ${sl.map(s => `"${(cat.components[s.type_id] || {}).display_name || s.type_id}" (slot ${s.ref}${s.active ? "" : ", off"})`).join(", ")}`;
       }
       out.push(line);
     });

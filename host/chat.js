@@ -97,7 +97,28 @@
     _names = { cat, map }; return map;
   }
   // Markdown-lite + chips + KaTeX. Text is escaped before any markup is added.
-  function renderBody(text, cat, katex, icons) {
+  // Plain-text mentions ("the Sandbox Pool starts...") of parts that are on the canvas become chips
+  // too, the first time each one appears, so an answer never names a part without a way to find it.
+  function chipPlainNames(s, cat, onCanvas) {
+    const names = [];
+    Object.values(cat.components || {}).forEach(c => {
+      if (!onCanvas.has(c.id) || c.internal) return;
+      const full = String(c.display_name || ""), base = full.replace(/\s*\(.*\)\s*$/, "");
+      [full, base].forEach(n => { if (n.length >= 3) names.push([n, c.id]); });
+    });
+    if (!names.length) return s;
+    names.sort((a, b) => b[0].length - a[0].length);
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("(?<![\\w\\[])(" + names.map(n => esc(n[0])).join("|") + ")(?![\\w\\]])", "g");
+    const idOf = Object.fromEntries(names.map(n => [n[0], n[1]]));
+    const done = new Set(s.match(/\[\[([a-z0-9_]+)\]\]/g) || []);
+    // Leave code spans and code blocks alone.
+    return s.split(/(```[\s\S]*?```|`[^`]*`)/).map((part, i) => i % 2 ? part : part.replace(re, (m0) => {
+      const tag = `[[${idOf[m0]}]]`; if (done.has(tag)) return m0; done.add(tag); return tag;
+    })).join("");
+  }
+  function renderBody(text, cat, katex, icons, opts) {
+    const onCanvas = (opts && opts.onCanvas) || null;
     // Node ids (n7) mean nothing to the reader: drop them if the model slips.
     // {{show:Label|n4>n5.rollout>n5.policy, n2>n5}} becomes a link that lights up those parts on the canvas.
     const shows = [];
@@ -113,6 +134,8 @@
     // reply names can be clicked and found, even when the model forgot to write [[part_id]].
     const names = partNames(cat);
     s = s.replace(/\*\*([^*\n]{2,60})\*\*/g, (m0, t) => { const id = names[t.trim().toLowerCase()]; return id ? `[[${id}]]` : m0; });
+    if (onCanvas) s = chipPlainNames(s, cat, onCanvas);
+    const named = [...new Set((s.match(/\[\[([a-z0-9_]+)\]\]/g) || []).map(t => t.slice(2, -2)))].filter(id => cat.components[id]);
     s = esc(s);
     s = s.replace(/```([\s\S]*?)```/g, (m0, c) => `<pre class="ch-code">${c.replace(/^\w*\n/, "")}</pre>`)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -131,6 +154,13 @@
       if (h) html += `<div class="ch-h">${h[1]}</div>`; else if (l.trim()) html += `<p>${l}</p>`;
     });
     if (list) html += `</${list}>`;
+    // Every answer that names parts on the canvas ends with one link that lights them all up,
+    // unless the tutor already wrote its own show link.
+    const lit = onCanvas ? named.filter(id => onCanvas.has(id)) : [];
+    if (lit.length && !shows.length) {
+      const sh = { label: lit.length === 1 ? cat.components[lit[0]].display_name : `The ${lit.length} parts this answer names`, types: lit, connect: true };
+      html += `<p class="ch-showall"><a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Light them up on the canvas">✨ Show ${lit.length === 1 ? "it" : `these ${lit.length} parts`} on the canvas</a></p>`;
+    }
     html = html.replace(/\u0000S(\d+)\u0000/g, (m0, i) => { const sh = shows[Number(i)];
       return `<a href="#" class="ch-show" data-show="${esc(JSON.stringify(sh))}" title="Show it on the canvas">✨ ${esc(sh.label)}</a>`; });
     return html.replace(/\u0000M(\d+)\u0000/g, (m0, i) => {

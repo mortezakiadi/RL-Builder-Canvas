@@ -450,3 +450,8 @@ path.edge.assoc-dim-line { opacity: .2; transition: opacity .2s; }
 .slot-live { margin-top: 5px; padding: 4px 7px; border-left: 3px solid #f59e0b; background: rgba(245,158,11,.1); border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text); }
 
 .dx-sample { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 4px; font-size: 11px; line-height: 1.4; word-break: break-word; }
+
+.slot-live.terms { display: flex; flex-wrap: wrap; gap: 4px; font-family: inherit; }
+.term { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); }
+.term.on { background: rgba(34,197,94,.15); border-color: #22c55e; }
+button.term.add { background: transparent; color: #fbbf24; border: 1px dashed #f59e0b; cursor: pointer; }

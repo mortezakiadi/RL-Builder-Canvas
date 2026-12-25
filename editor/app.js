@@ -2173,7 +2173,27 @@
     rows.forEach(r => {
       const card = document.createElement("div");
       card.className = "slot-card" + (r.active ? "" : " off") + (focusSlot && focusSlot.node === node.id && focusSlot.ref === r.ref ? " on" : "");
-      card.innerHTML = `<div class="slot-head"><img src="${ICONS}/${r.tid}.svg" alt=""><b>${escapeHtml(r.name)}</b><span class="slot-role ${r.active ? r.role : "off"}">${r.active ? ROLE_TXT[r.role] : (r.ext ? "replaced" : "not loaded")}</span></div><div class="slot-why">${escapeHtml(r.why)}</div>${live && live[r.ref] ? `<div class="slot-live">${escapeHtml(live[r.ref])}</div>` : ""}`;
+      card.innerHTML = `<div class="slot-head"><img src="${ICONS}/${r.tid}.svg" alt=""><b>${escapeHtml(r.name)}</b><span class="slot-role ${r.active ? r.role : "off"}">${r.active ? ROLE_TXT[r.role] : (r.ext ? "replaced" : "not loaded")}</span></div><div class="slot-why">${escapeHtml(r.why)}</div>${live && live[r.ref] && r.ref !== "steps" ? `<div class="slot-live">${escapeHtml(live[r.ref])}</div>` : ""}`;
+      // The per-turn terms: the ones in use, and an Add button for each one this design is missing.
+      if (live && r.ref === "steps") {
+        const b = window.RLScore.breakdown(design.nodes, comp), TYPE = { steps: "step_reward", shaping: "reward_shaping", rules: "agent_constitution" };
+        const row = document.createElement("div"); row.className = "slot-live terms";
+        b.terms.filter(t => t.key !== "outcome").forEach(t => {
+          if (t.present) { const sp = document.createElement("span"); sp.className = "term on"; sp.textContent = t.name.replace(/ \(.*\)$/, ""); row.appendChild(sp); return; }
+          const add = document.createElement("button"); add.className = "term add"; add.textContent = `+ ${t.name.replace(/ \(.*\)$/, "")}`;
+          add.title = `Add ${(comp(TYPE[t.key]) || {}).display_name || t.part} and connect it to this part`;
+          if (readonly) add.disabled = true;
+          add.onclick = (ev) => {
+            ev.stopPropagation();
+            const n = createNode(TYPE[t.key], node.x - NODE_W - 60, node.y + cardH(node) + 40); if (!n) return;
+            const ok = connectExplicit(n.id, node.id, "in_rewards");
+            placeNear(n); render(); emitChange(); renderProps();
+            toast(ok ? `Added ${nodeName(n.id)} and connected it to ${nodeName(node.id)}.` : `Added ${nodeName(n.id)}; connect it to ${nodeName(node.id)}.`, ok ? "ok" : "warn");
+          };
+          row.appendChild(add);
+        });
+        card.appendChild(row);
+      }
       if ((r.allowed || []).length > 1 && !r.ext && !readonly) {
         const sel = document.createElement("select");
         r.allowed.forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = (comp(t) || {}).display_name || t; sel.appendChild(o); });

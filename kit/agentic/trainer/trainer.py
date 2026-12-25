@@ -206,9 +206,10 @@ def grpo_step(results, step):
     work = []
     for g in groups.values():
         rw = np.array([x[1] for x in g])
-        if len(g) < 2 or rw.std() < 1e-8:
+        how = RW.get("normalize", "z-score per group")   # the Trajectory Reward's "Then" setting
+        if how != "none" and (len(g) < 2 or rw.std() < 1e-8):
             continue                              # every try scored the same: nothing to learn here
-        adv = (rw - rw.mean()) / (rw.std() + 1e-8)
+        adv = rw if how == "none" else (rw - rw.mean()) if how == "GRPO group baseline" else (rw - rw.mean()) / (rw.std() + 1e-8)
         work += [(traj, a) for (traj, _), a in zip(g, adv)]
     model.train()
     opt.zero_grad()

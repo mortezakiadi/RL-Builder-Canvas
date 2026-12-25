@@ -398,6 +398,7 @@
       reward: {
         weights, aggregate: traj ? P(traj, "aggregate") : "discounted sum", gamma: traj ? Number(P(traj, "gamma")) : 0.95,
         gate_on_success: traj ? !!P(traj, "gate_on_success") : false,
+        normalize: traj ? P(traj, "normalize") : "z-score per group",
         shaping: { per_call: shaping ? Number(P(shaping, "per_call")) : 0, invalid_call: shaping ? Number(P(shaping, "invalid_call")) : 0,
           gamma: shaping ? Number(P(shaping, "gamma")) : 1, potential_based: shaping ? P(shaping, "potential_based") !== false : false },
         rules: { enabled: !!rules, text: rules ? P(rules, "rules") : "", judge: rules ? P(rules, "judge") : "", on_break: rules ? P(rules, "on_break") : "", penalty: rules ? Number(P(rules, "penalty")) : 0 },

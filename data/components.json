@@ -5879,7 +5879,15 @@
      "last step"
     ],
     "hint": "",
-    "src": "typical"
+    "src": "typical",
+    "explain": {
+     "outcome only": "G = 0 for the step points and the shaping. Only the grader's result counts.",
+     "sum": "G = r1 + r2 + ... + rT. Every turn's points count the same, so a longer run can collect more.",
+     "discounted sum": "G = r1 + γ·r2 + γ²·r3 + ... + γ^(T-1)·rT. Each later turn counts a little less: with γ = 0.95, turn 10 counts 0.95^9 ≈ 0.63.",
+     "mean": "G = (r1 + ... + rT) / T. The average turn, so a run gets nothing extra for being long.",
+     "worst step": "G = min(r1, ..., rT). The run is only as good as its worst turn, the way a PRM often combines its step scores.",
+     "last step": "G = rT. Only the final turn's points count."
+    }
    },
    {
     "key": "gamma",
@@ -5889,7 +5897,10 @@
     "hint": "",
     "src": "typical",
     "min": 0,
-    "max": 1
+    "max": 1,
+    "explain": {
+     "*": "γ is used only by the discounted sum: how much a turn counts compared with the turn before it (1 = the same, 0 = only the first turn)."
+    }
    },
    {
     "key": "weights",
@@ -5897,7 +5908,10 @@
     "type": "text",
     "default": "success 1.0, steps 0.3, shaping 1.0, rules 1.0",
     "hint": "",
-    "src": "typical"
+    "src": "typical",
+    "explain": {
+     "*": "R = w_success × outcome + w_steps × G_steps + w_shaping × G_shaping − w_rules × penalty × (rules broken). Each weight sets how much that part moves the run's score; with the defaults the grader's result counts most and the step points 0.3 as much."
+    }
    },
    {
     "key": "gate_on_success",
@@ -5905,20 +5919,29 @@
     "type": "bool",
     "default": false,
     "hint": "Stops the agent from farming step points without finishing.",
-    "src": "typical"
+    "src": "typical",
+    "explain": {
+     "true": "When the run did not fully succeed (outcome below 1), the step and shaping totals can only lower the score: G = min(0, G). The agent cannot earn points without finishing the task.",
+     "false": "The step and shaping totals count whether or not the task succeeded."
+    }
    },
    {
     "key": "normalize",
     "label": "Then",
     "type": "select",
-    "default": "GRPO group baseline",
+    "default": "z-score per group",
     "options": [
-     "GRPO group baseline",
      "z-score per group",
+     "GRPO group baseline",
      "none"
     ],
     "hint": "",
-    "src": "typical"
+    "src": "typical",
+    "explain": {
+     "z-score per group": "A = (R − mean) / std over the tries of the same task. A try is pushed up when it beat its group's average, and every group gets the same spread. This is what DeepSeek's GRPO and TRL's default do.",
+     "GRPO group baseline": "A = R − mean over the tries of the same task. A try is pushed up when it beat its group's average; groups with bigger score differences push harder.",
+     "none": "A = R. The scores are used as they are, so a task where every try scores well pushes as hard as a task the agent has just learned."
+    }
    }
   ],
   "glyph": "plus"

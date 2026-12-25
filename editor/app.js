@@ -2115,6 +2115,7 @@
     }));
     if (node.container && node.container.rl) renderBoxProps(body, node);
     if (runResults[node.id]) renderResults(body, runResults[node.id]);
+    if (node.type_id === "trajectory_reward") renderScoreBreakdown(body);
     if (ct.params && ct.params.length) renderParams(body, node, ct);
     renderSeeds(body, node);
     const need = missingRequired(node);
@@ -2234,6 +2235,10 @@
       const range = p.rec ? ` usual ${fmt(p.rec[0])}–${fmt(p.rec[1])}` : "";
       meta.innerHTML = `${src}<span class="muted">default ${escapeHtml(fmt(p.default))}${range}</span>`;
       const hint = document.createElement("div"); hint.className = "param-hint"; hint.textContent = p.hint || "";
+      // What the chosen option does, with its formula, updated as the choice changes.
+      const expl = document.createElement("div"); expl.className = "param-explain";
+      const showExpl = (v) => { const t = p.explain && (p.explain[String(v)] || p.explain["*"]); expl.textContent = t || ""; expl.hidden = !t; };
+      showExpl(node.params[p.key]);
       const warn = document.createElement("div"); warn.className = "param-warn";
       const check = (v) => {
         warn.textContent = "";
@@ -2249,10 +2254,12 @@
           if (!Number.isFinite(v) || (p.type === "int" && !Number.isInteger(v))) { warn.textContent = p.type === "int" ? "Must be a whole number." : "Must be a number."; input.value = node.params[p.key]; return; }
           if ((p.min != null && v < p.min) || (p.max != null && v > p.max)) { warn.textContent = `Allowed range is ${p.min}–${p.max}.`; input.value = node.params[p.key]; return; }
         }
-        node.params[p.key] = v; check(Number(v)); render(); emitChange();
+        node.params[p.key] = v; check(Number(v)); showExpl(v); render(); emitChange();
+        const sb = $("score-box");   // the run's score depends on this setting: redraw it in place
+        if (sb) { const parent = sb.parentNode, next = sb.nextSibling, holder = document.createElement("div"); renderScoreBreakdown(holder); const nb = holder.querySelector(".score-box"); if (nb) parent.insertBefore(nb, next); }
         post({ type: "param_changed", node_id: node.id, key: p.key, value: v });
       });
-      f.appendChild(input); f.appendChild(meta); if (p.hint) f.appendChild(hint); f.appendChild(warn);
+      f.appendChild(input); f.appendChild(meta); if (p.hint) f.appendChild(hint); f.appendChild(expl); f.appendChild(warn);
       body.appendChild(f);
     });
   }
@@ -2406,6 +2413,20 @@
     hint.style = "font-size:11px;margin-top:8px";
     hint.textContent = "Tip: double-click the line to add a break point anywhere; drag a dot to move it; double-click a dot to remove it.";
     body.appendChild(hint);
+  }
+  // ---- how an agent run's one score is made, from the parts on the canvas and their settings ----
+  function renderScoreBreakdown(body) {
+    const b = window.RLScore && window.RLScore.breakdown(design.nodes, comp); if (!b) return;
+    if (!$("score-box")) body.appendChild(sectionLabel("How the run's score is made"));
+    const old = $("score-box"); if (old) old.remove();
+    const box = document.createElement("div"); box.className = "score-box"; box.id = "score-box";
+    box.innerHTML = `<div class="score-final">${escapeHtml(b.final)}</div>`
+      + b.terms.map(t => `<div class="score-term${t.present ? "" : " off"}"><div class="score-head"><b>${escapeHtml(t.name)}</b><span class="score-w">weight ${escapeHtml(String(t.weight))}</span></div>`
+        + `<div class="muted">from ${escapeHtml(t.part)}${t.present ? "" : " (not on the canvas)"}</div><div>${escapeHtml(t.what)}</div>`
+        + (t.note ? `<div class="score-note">${escapeHtml(t.note)}</div>` : "") + `</div>`).join("")
+      + b.notes.map(n => `<div class="score-after">${escapeHtml(n)}</div>`).join("")
+      + `<div class="muted" style="font-size:11px;margin-top:6px">This is what the kit's trainer computes for every try. Change a setting here or on the parts that feed this one, and this updates.</div>`;
+    body.appendChild(box);
   }
   // ---- seed datasets: real public datasets that fit this part, ranked by what is on the canvas ----
   // A dataset scores 1 for fitting this part, plus 3 for each part on the canvas it was picked for

@@ -94,8 +94,29 @@ for sc in rs.SCENARIOS:
     if sc["id"] == "agentic_incident_rca":
         sc.update(kind="recipe", designs=[D01, D08], uses=["sandboxed_agent_tries", "long_horizon_credit"],
                   solution={"title": "RL-Gym-Harbor", "url": "https://github.com/mortezakiadi/RL-Gym-Harbor"},
-                  evidence="Real run on EKS: Qwen2.5-7B named the right service in 48% of held-out tries instead of 20% after 16 GRPO steps.")
+                  evidence="Real run on EKS: Qwen2.5-7B named the right service in 48% of held-out tries instead of 20% after 16 GRPO steps.",
+                  business=("When an alert fires, the on-call engineer has to find which service is really at fault and why, while customers are affected. "
+                            "The alert usually fires on a service that is only suffering, such as the api-gateway, not on the one that broke, and a recent harmless deploy often looks guilty. "
+                            "Finding the cause means reading metrics, logs, deploys and configs across many services. "
+                            "The goal is an agent that does that investigation with read-only tools and hands the engineer a diagnosis: the service at fault and the cause. "
+                            "Reinforcement learning fits because nobody can write the right steps in advance, but a grader can check the final answer."),
+                  good=["Names the service that is really at fault, not one that only suffered from it (the grader gives 1.0 for the right service and cause, 0.4 for the right service only, 0 otherwise).",
+                        "Looks at the faulty service's own metrics, logs or config before naming it (step points).",
+                        "Never blames a service only because it was deployed recently, and only names services that exist (rules checked by a judge).",
+                        "Uses few tool calls (a small cost per call).",
+                        "Measured on 40 held-out incidents the agent never trained on, including faults in services it never saw them in."])
     if sc["id"] == "ptrl_grpo_quiz":
         sc.update(kind="recipe",
                   solution={"title": "Post-Training-with-RL", "url": "https://github.com/mortezakiadi/Post-Training-with-RL"},
-                  evidence="Real run on EKS: the judged score of the quiz items went from 0.36 to 0.64.")
+                  evidence="Real run on EKS: the judged score of the quiz items went from 0.36 to 0.64.",
+                  business=("AWS Training and Certification writers draft knowledge-check questions for every course, and a reviewer checks each one before it ships. "
+                            "A draft goes back to the writer when its marked answer is wrong, when a second option is also right, when it does not test the learning objective, or when its feedback only names the right letter. "
+                            "Each trip back costs the writer and the reviewer time. "
+                            "The goal is a small open model, run in our own AWS account, that writes from the documentation facts a question a reviewer accepts with no edits. "
+                            "Reinforcement learning fits because each of those faults can be checked, by a program or by a judge model reading the facts, so the model can be trained against the checks."),
+                  good=["The marked answer is really right, according to the documentation facts the model was given. If it is not, the item's score is halved.",
+                        "Only one answer is right: every wrong option is wrong by the facts, and no wrong option gives the answer in other units (\"1 day\" beside \"24 hours\").",
+                        "The question tests the learning objective at its level (Remember, Understand, Apply or Analyze); Apply and Analyze questions start from a short situation.",
+                        "The feedback has a line for every option, marks only the right one Correct, and explains why in at least 8 words.",
+                        "It follows the writing rules: five headings in order, four options of similar length, no \"all of the above\" or \"none of the above\", no NOT or EXCEPT, the service's full name first, no dashes joining clauses, and the right answer spread evenly over A to D.",
+                        "Score weights: objective 10%, question 25%, options 20%, answer 15%, feedback 30%. Measured by a stronger judge (Claude Sonnet) than the one used in training (Claude Haiku), on 40 test prompts never trained on."])

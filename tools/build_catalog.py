@@ -551,7 +551,7 @@ def main():
         paths.append({"id": sc["id"], "title": sc["title"], "keywords": sc["keywords"], "summary": sc["when"], "scenario": True, "steps": steps_out})
         scenarios_out.append({k: sc[k] for k in ("id", "title", "family", "policy", "signal", "cost", "when", "watch", "ablate", "keywords")}
                              | {"pattern": pid, "size": len(nodes), "kind": sc.get("kind", "pattern")}
-                             | {k: sc[k] for k in ("designs", "uses", "solution", "evidence") if k in sc})
+                             | {k: sc[k] for k in ("designs", "uses", "solution", "evidence", "business", "good") if k in sc})
 
     composites = dict(patterns)
     composites.update(base_composites)

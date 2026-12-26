@@ -485,3 +485,12 @@ test("the design document lists the connections the diagram leaves out on purpos
   assert.ok(doc.hidden.every(h => h.what && h.why && h.where && h.to));
   assert.ok(doc.edges.filter(e => e.hidden).every(e => doc.legend.some(l => l.id === e.id && l.hidden)), "every not-drawn line is in the numbered list");
 });
+
+test("every recipe states its business problem and what good means", () => {
+  const recipes = scenarios.filter(s => s.kind === "recipe");
+  assert.ok(recipes.length >= 2);
+  for (const r of recipes) {
+    assert.ok((r.business || "").split(/\.\s/).length >= 3, `${r.id}: business problem missing or too short`);
+    assert.ok((r.good || []).length >= 3, `${r.id}: "what good means" needs at least 3 checks`);
+  }
+});

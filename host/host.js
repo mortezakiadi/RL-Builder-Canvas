@@ -297,6 +297,8 @@
     const s = scenarios.find(x => x.id === id), path = paths.find(p => p.id === id); if (!s) return;
     const steps = path.steps.filter(x => x.action === "add").map(x => `<li><b>${esc(cat.components[x.type_id].display_name)}</b>: ${esc(x.explanation || x.instruction)}</li>`).join("");
     modal(s.title, `<div class="detail">
+      ${s.business ? `<h4>Why this exists: the business problem</h4><p>${esc(s.business)}</p>` : ""}
+      ${(s.good || []).length ? `<h4>What good means here</h4><ul>${s.good.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}
       <p><b>Use it when:</b> ${esc(s.when)}</p>${provenance(s)}
       <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
@@ -1037,7 +1039,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=135";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=136";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

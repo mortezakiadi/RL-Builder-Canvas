@@ -5414,6 +5414,19 @@
     "default": "1.0 right service and cause, 0.4 right service but wrong cause, 0 wrong service or no answer",
     "hint": "",
     "src": "typical"
+   },
+   {
+    "key": "max_calls",
+    "label": "Tool-call budget per try",
+    "type": "int",
+    "default": 14,
+    "hint": "",
+    "src": "typical",
+    "min": 1,
+    "max": 1000,
+    "explain": {
+     "*": "How many investigation tool calls one try may make before the gym refuses more and asks for submit_diagnosis, like an on-call engineer's limited time. submit_diagnosis itself is never refused."
+    }
    }
   ],
   "glyph": "globe"
@@ -5454,6 +5467,19 @@
     "src": "typical",
     "min": 1,
     "max": 200
+   },
+   {
+    "key": "max_tokens",
+    "label": "Most tokens per reply",
+    "type": "int",
+    "default": 512,
+    "hint": "",
+    "src": "typical",
+    "min": 16,
+    "max": 32768,
+    "explain": {
+     "*": "The longest the model's reply may be on each turn, in tokens. A reply that reaches it is cut off there, so a long plan or a long diagnosis can be lost."
+    }
    },
    {
     "key": "format",

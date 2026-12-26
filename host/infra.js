@@ -393,7 +393,9 @@
       train_tasks: train, held_out_tasks: tasks ? Number(P(tasks, "held_out")) : 40,
       lr: Number(P(t, "learning_rate")) || 3e-5, beta: Number(P(t, "beta")) || 0, temperature: Number(P(t, "temperature")) || 1,
       eval_trials: ev ? Number(P(ev, "tries")) : 2, eval_judge: ev ? P(ev, "judge") : "us.anthropic.claude-sonnet-5-5",
-      max_turns: harness ? Number(P(harness, "max_turns")) : 10, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
+      max_turns: harness ? Number(P(harness, "max_turns")) : 10,
+      max_tokens: harness && P(harness, "max_tokens") != null ? Number(P(harness, "max_tokens")) : 512,
+      max_calls: gym && P(gym, "max_calls") != null ? Number(P(gym, "max_calls")) : 14, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
       trial_timeout_s: box ? Number(P(box, "timeout_s")) : 300, runtime_class: box && P(box, "isolation") === "plain container" ? "" : "isolated-sandbox", trial_cpu: box ? Number(P(box, "cpu")) : 0.5, wait_seconds: 1500,
       reward: {
         weights, aggregate: traj ? P(traj, "aggregate") : "discounted sum", gamma: traj ? Number(P(traj, "gamma")) : 0.95,
@@ -1610,10 +1612,10 @@ agentic_run() {  # the vLLM server the agents call, the trial sandboxes (KEDA), 
   aws s3 rm "s3://$BUCKET/runs/agentic/" --recursive --quiet || true
   eval "$(python3 -c "
 import json; c = json.load(open('$ROOT/agentic/agentic.json'))
-print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s RUNTIME_CLASS=%s' % (c['model'], c['max_parallel'], c['max_turns'], c['trial_timeout_s'], c['trial_cpu'], c.get('runtime_class') or 'none'))")"
+print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d MAX_TOKENS=%d MAX_CALLS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s RUNTIME_CLASS=%s' % (c['model'], c['max_parallel'], c['max_turns'], c.get('max_tokens', 512), c.get('max_calls', 14), c['trial_timeout_s'], c['trial_cpu'], c.get('runtime_class') or 'none'))")"
   for f in "$ROOT"/agentic/k8s/*.yaml; do
     sed -e "s|YOUR_BUCKET|$BUCKET|g" -e "s|YOUR_REGISTRY|$REGISTRY|g" -e "s|YOUR_REGION|$AWS_REGION|g" -e "s|YOUR_QUEUE_URL|$QUEUE_URL|g" \\
-        -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" \\
+        -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" -e "s|\\"MAX_TOKENS\\"|\\"$MAX_TOKENS\\"|g" -e "s|\\"MAX_CALLS\\"|\\"$MAX_CALLS\\"|g" \\
         -e "s|TRIAL_TIMEOUT|$TRIAL_TIMEOUT|g" -e "s|TRIAL_CPU|$TRIAL_CPU|g" -e "s|RUNTIME_CLASS|$RUNTIME_CLASS|g" -e "/runtimeClassName: none/d" -e "s|TRIAL_STEPS|$MAXS|g" "$f" > "$A/$(basename "$f")"
   done
   kubectl apply -f "$A/agent-vllm.yaml"

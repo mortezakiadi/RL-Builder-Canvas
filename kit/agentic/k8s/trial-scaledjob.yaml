@@ -37,6 +37,7 @@ spec:
           - name: gym
             image: YOUR_REGISTRY/rl-canvas-gym:v1
             restartPolicy: Always
+            env: [{name: MAX_CALLS, value: "MAX_CALLS"}]
             startupProbe:
               exec: {command: ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 1)"]}
               periodSeconds: 1
@@ -45,7 +46,7 @@ spec:
             resources: {requests: {cpu: 250m, memory: 128Mi}}
           - name: agent
             image: YOUR_REGISTRY/rl-canvas-agent:v1
-            env: [{name: LLM_BASE_URL, value: "http://vllm-agent.rl-canvas.svc:8000/v1"}, {name: MAX_TURNS, value: "MAX_TURNS"}, {name: MAX_TOKENS, value: "512"}]
+            env: [{name: LLM_BASE_URL, value: "http://vllm-agent.rl-canvas.svc:8000/v1"}, {name: MAX_TURNS, value: "MAX_TURNS"}, {name: MAX_TOKENS, value: "MAX_TOKENS"}]
             volumeMounts: [{name: logs, mountPath: /logs}]
             resources: {requests: {cpu: "TRIAL_CPU", memory: 256Mi}}
         containers:

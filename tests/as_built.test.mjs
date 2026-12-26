@@ -1,0 +1,90 @@
+// Run: node tests/as_built.test.mjs
+// Drawing against the code that really runs (the "as-built" check). The agent recipes are drawn by
+// hand in tools/, and the deploy kit in kit/agentic is written by hand, so they can drift apart.
+// This test fails when they do:
+//   1. every data flow the kit's code really performs has a line on the drawing of every agent recipe
+//      that has both parts, and the code still contains the line of evidence for that flow;
+//   2. every line on those drawings (other than add-ons such as a framework or GPUs) is a flow the
+//      code performs, so the drawing never shows data that does not move;
+//   3. every setting the kit's code reads from its environment is either set by the deploy files from
+//      a part's setting, or is wiring (an address, a path) listed below with the reason.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+const root = new URL("../", import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), "utf8");
+const composites = JSON.parse(read("data/composites.json"));
+// What the code does, with one line of evidence each (a file and a string that must be in it).
+const FLOWS = [
+  { from: "task_set", to: "gym_environment", carries: "the incident specs the gym builds its world from", file: "kit/agentic/gym/server.py", has: "incidents.json" },
+  { from: "gym_environment", to: "agent_harness", carries: "the gym's tools over MCP", file: "kit/agentic/agent/agent.py", has: "streamablehttp_client(GYM_URL)" },
+  { from: "agent_harness", to: "harbor_runner", carries: "the agent container in each trial pod", file: "kit/agentic/k8s/trial-scaledjob.yaml", has: "- name: agent" },
+  { from: "sandbox_pool", to: "harbor_runner", carries: "one pod per try, started from the queue", file: "kit/agentic/k8s/trial-scaledjob.yaml", has: "kind: ScaledJob" },
+  { from: "harbor_runner", to: "step_reward", carries: "each try's saved trajectory, read turn by turn", file: "kit/agentic/trainer/trainer.py", has: "def per_turn_rows(traj" },
+  { from: "harbor_runner", to: "trajectory_reward", carries: "each try's saved trajectory", file: "kit/agentic/trainer/trainer.py", has: "agent/trajectory.json" },
+  { from: "harbor_runner", to: "grpo_trainer", carries: "the finished, graded tries", file: "kit/agentic/trainer/trainer.py", has: "wait_results(" },
+  { from: "gym_environment", to: "trajectory_reward", carries: "the grader's outcome", file: "kit/agentic/trainer/trainer.py", has: 'outcome = float(result["reward"])' },
+  { from: "step_reward", to: "trajectory_reward", carries: "the step points", file: "kit/agentic/trainer/trainer.py", has: "G_steps = aggregate(" },
+  { from: "reward_shaping", to: "trajectory_reward", carries: "the shaping terms", file: "kit/agentic/trainer/trainer.py", has: "G_shaping = aggregate(" },
+  { from: "agent_constitution", to: "trajectory_reward", carries: "the broken-rule count", file: "kit/agentic/trainer/trainer.py", has: "def broken_rules(" },
+  { from: "trajectory_reward", to: "grpo_trainer", carries: "one score per run", file: "kit/agentic/trainer/trainer.py", has: "def run_score(" },
+  { from: "task_set", to: "grpo_trainer", carries: "the training tasks", file: "kit/agentic/trainer/trainer.py", has: 'v["split"] == "train"' },
+  { from: "base_model", to: "grpo_trainer", carries: "the starting model", file: "kit/agentic/trainer/trainer.py", has: 'MODEL = C["model"]' },
+  { from: "grpo_trainer", to: "agent_eval", carries: "the trained adapter", file: "kit/agentic/trainer/trainer.py", has: "model.save_pretrained(" },
+  { from: "task_set", to: "agent_eval", carries: "the held-out tasks", file: "kit/agentic/trainer/trainer.py", has: 'v["split"] == "eval"' },
+];
+// Lines that plug something in instead of carrying data: the framework, GPUs and the like.
+const ADDON_PORTS = new Set(["in_addons"]);
+// Settings the code reads that are wiring, not design choices: where things are, not what they do.
+const WIRING = {
+  LOGS_DIR: "the folder inside the pod where each container writes its log",
+  TRUTH_FILE: "where the grader's answer key sits inside the grader container",
+  INCIDENTS: "where the incident specs sit inside the gym container",
+  SYNC_URL: "the address of the vLLM weight-sync sidecar inside the cluster",
+  LLM_BASE_URL: "the address of the agent's vLLM server inside the cluster",
+  GYM_URL: "the gym's address inside the same pod",
+  HOSTNAME: "set by Kubernetes for every pod",
+  QUEUE_URL: "the SQS queue setup.sh creates",
+  BUCKET: "the S3 bucket setup.sh creates",
+  RLC_MAX_STEPS: "set by run.sh for the short trial run before the full run",
+};
+const AGENT_RECIPES = Object.entries(composites).filter(([, c]) => c.nodes.some(n => n.type_id === "harbor_runner"));
+test("there are agent recipes to check", () => assert.ok(AGENT_RECIPES.length >= 3, `found ${AGENT_RECIPES.length}`));
+test("every flow the kit performs still has its evidence in the code", () => {
+  const stale = FLOWS.filter(f => !read(f.file).includes(f.has));
+  assert.deepEqual(stale.map(f => `${f.from} -> ${f.to}: "${f.has}" is no longer in ${f.file}`), []);
+});
+test("every flow the kit performs is a line on every agent recipe that has both parts", () => {
+  const missing = [];
+  for (const [id, c] of AGENT_RECIPES) {
+    const type = Object.fromEntries(c.nodes.map(n => [n.ref, n.type_id]));
+    for (const f of FLOWS) {
+      if (!c.nodes.some(n => n.type_id === f.from) || !c.nodes.some(n => n.type_id === f.to)) continue;
+      if (!c.edges.some(e => type[e.from] === f.from && type[e.to] === f.to)) missing.push(`${id}: no line ${f.from} -> ${f.to} (${f.carries})`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+test("every data line on the agent recipes is a flow the kit performs", () => {
+  const extra = [];
+  for (const [id, c] of AGENT_RECIPES) {
+    const type = Object.fromEntries(c.nodes.map(n => [n.ref, n.type_id]));
+    for (const e of c.edges) {
+      if (ADDON_PORTS.has(e.to_port) && type[e.from] !== "harbor_runner") continue;
+      if (!FLOWS.some(f => f.from === type[e.from] && f.to === type[e.to])) extra.push(`${id}: line ${type[e.from]} -> ${type[e.to]} moves nothing in the kit`);
+    }
+  }
+  assert.deepEqual(extra, []);
+});
+test("every setting the kit reads is set from the design or is listed wiring", () => {
+  const files = [];
+  const walk = (dir) => readdirSync(new URL(dir, root)).forEach(n => { const p = `${dir}/${n}`; if (statSync(new URL(p, root)).isDirectory()) { if (n !== "__pycache__") walk(p); } else if (n.endsWith(".py")) files.push(p); });
+  walk("kit/agentic");
+  const reads = new Map();
+  for (const f of files) for (const m of read(f).matchAll(/os\.environ(?:\.get)?[\[(]"([A-Z0-9_]+)"/g)) reads.set(m[1], f);
+  const deploy = read("host/infra.js") + readdirSync(new URL("kit/agentic/k8s", root)).map(n => read(`kit/agentic/k8s/${n}`)).join("\n");
+  // Set from the design: the deploy files substitute the value from a part's setting when run.sh renders them.
+  const fromDesign = (v) => new RegExp(`s\\|[\\\\"]*${v}[\\\\"]*\\|`).test(deploy);
+  const unset = [...reads].filter(([v]) => !WIRING[v] && !fromDesign(v)).map(([v, f]) => `${v}, read by ${f}, is not set from any part's setting`);
+  assert.deepEqual(unset, []);
+});

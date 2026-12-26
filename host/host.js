@@ -36,7 +36,8 @@
     setTimeout(() => banner(`This design was saved before these lines were part of the agent recipes, so they were added: ${esc(add.map(x => x.says).join("; "))}. They show that the runner's saved trajectories are what the step scorer and the trajectory reward read. Training worked the same way before.`, 20000), 800);
   }
   function upgradeDesign(g) {
-    addNewLines(g);
+    // Older agent designs used to get the trajectory lines added here without asking; the recipe check
+    // (checkDrift) now offers them with every other difference, so nothing changes unasked.
     if (!g || !(g.nodes || []).some(n => n.type_id === "gym_environment" && /shipping-warehouse/.test((n.params || {}).name || ""))) return g;
     const changed = [];
     g.nodes.forEach(n => { const old = OLD_SHIPPING[n.type_id]; if (!old) return;
@@ -47,8 +48,47 @@
     if (changed.length) setTimeout(() => banner(`This design used the old shipping-warehouse pattern. It now uses the incident-investigation gym, the same as the ready-made pipeline. Changed: ${esc(changed.join("; "))}.`, 20000), 600);
     return g;
   }
+  // Every open: compare the design with the current version of the recipe it came from. Shown once per
+  // set of differences; nothing changes until the person picks which to apply.
+  let composites = null;
+  fetch("data/composites.json", { cache: "no-store" }).then(r => r.json()).then(j => { composites = j; }).catch(() => {});
+  const DRIFT_SEEN = "rlc_drift_seen_v1";
+  function checkDrift(g, force) {
+    if (!g || !(g.nodes || []).length) return;
+    if (!composites || !cat) return setTimeout(() => checkDrift(g, force), 400);
+    const d = window.RLDrift && RLDrift.compare(g, cat, composites);
+    if (!d || !d.total) { if (force) banner("This design matches the current version of the recipe it came from.", 4000); return; }
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem(DRIFT_SEEN) || "{}"); } catch (e) {}
+    const key = (g.name || "design") + "|" + d.signature;
+    if (seen[key] && !force) return;
+    seen[key] = 1; try { localStorage.setItem(DRIFT_SEEN, JSON.stringify(seen)); } catch (e) {}
+    setTimeout(() => {
+      banner(`This design differs from the current version of <b>${esc(d.title)}</b> in ${d.total} ${d.total === 1 ? "place" : "places"}. <a href="#" id="drift-open">Review the differences</a>`, 20000);
+      const a = $("drift-open"); if (a) a.onclick = (ev) => { ev.preventDefault(); showDrift(d); };
+    }, 900);
+  }
+  function showDrift(d) {
+    const row = (key, text, on) => `<label class="drift-row"><input type="checkbox" data-pick="${key}" ${on ? "checked" : ""}> ${text}</label>`;
+    const val = (x) => esc(typeof x === "string" ? x : JSON.stringify(x));
+    const sec = (title, items) => items.length ? `<h4>${title}</h4>${items.join("")}` : "";
+    modal(`Differences from the current ${esc(d.title)}`, `<div class="detail">
+      <p class="lead">The recipe has changed since this design was made, or this design was made before a change to it. Pick the differences to apply; nothing else changes. Settings you changed yourself are listed at the end and are never offered.</p>
+      ${sec("Parts the recipe has and this design lacks", d.missingParts.map((p, i) => row(`part:${i}`, `Add <b>${esc(p.label)}</b>`, true)))}
+      ${sec("Lines the recipe has and this design lacks", d.missingLines.map((l, i) => row(`line:${i}`, `Add the line <b>${esc(l.label)}</b>${l.withPart ? " (comes with the new part)" : ""}`, true)))}
+      ${sec("Lines this design has and the recipe no longer draws", d.extraLines.map((l, i) => row(`extra:${i}`, `Remove the line <b>${esc(l.label)}</b>`, true)))}
+      ${sec("Settings the recipe changed", d.updates.map((u, i) => row(`set:${i}`, `<b>${esc(u.part)}</b>, ${esc(u.setting)}: ${val(u.now)} → <b>${val(u.recipe)}</b>`, true)))}
+      ${d.yours.length ? `<h4>Settings you changed (kept as they are)</h4><ul>${d.yours.map(u => `<li><b>${esc(u.part)}</b>, ${esc(u.setting)}: yours ${val(u.now)}, the recipe has ${val(u.recipe)}</li>`).join("")}</ul>` : ""}
+      </div><div class="sc-actions"><button class="primary" id="drift-apply">Apply the ticked differences</button><button id="drift-later">Not now</button></div>`, true);
+    $("drift-later").onclick = closeModal;
+    $("drift-apply").onclick = () => {
+      const picked = new Set([...$("modal-body").querySelectorAll("[data-pick]")].filter(c => c.checked).map(c => c.dataset.pick));
+      const acts = RLDrift.actions(d, picked);
+      closeModal();
+      if (acts.length) { send("chat_actions", { actions: acts, refs: {} }); banner(`Applied ${picked.size} ${picked.size === 1 ? "difference" : "differences"}. Undo takes them back.`, 6000); }
+    };
+  }
   function send(command, payload) {
-    if (command === "load") payload = upgradeDesign(payload);
+    if (command === "load") { payload = upgradeDesign(payload); checkDrift(payload); }
     const msg = { command, payload };
     if (!editorReady) { pending.push(msg); return; }
     frame.contentWindow.postMessage(msg, "*");
@@ -1096,7 +1136,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=143";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=144";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

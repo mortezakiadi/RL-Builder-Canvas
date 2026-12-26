@@ -164,6 +164,11 @@
           } else if (a.type === "delete") {
             const n = nodeById(id(a.node)); if (!n) { res.push({ ok: false, msg: "Not on the canvas" }); return; }
             selectedNodes = new Set([n.id]); const nm = nodeName(n.id); deleteSelection(); res.push({ ok: true, msg: `Deleted ${nm}` });
+          } else if (a.type === "disconnect") {
+            const s = nodeById(id(a.from)), t = nodeById(id(a.to));
+            const before = design.edges.length;
+            if (s && t) design.edges = design.edges.filter(e => !(e.source.node === s.id && e.target.node === t.id && (!a.to_port || e.target.port === a.to_port)));
+            res.push(design.edges.length < before ? { ok: true, msg: `Removed the line ${nodeName(s.id)} → ${nodeName(t.id)}` } : { ok: false, msg: "That line is not on the canvas" });
           } else if (a.type === "layout") { autoLayout(); res.push({ ok: true, msg: "Tidied the layout" }); }
         } catch (err) { res.push({ ok: false, msg: String(err) }); }
       });
@@ -1581,7 +1586,7 @@
       const node = createNode(n.type_id, x + (n.dx || 0), y + (n.dy || 0), { ...(n.params ? { params: { ...n.params } } : {}), ...(n.slots ? { slots: n.slots } : {}) });
       if (!node) { created.forEach(c => { design.nodes = design.nodes.filter(z => z.id !== c.id); }); toast("Composite could not be added", "error"); return; }
       refMap[n.ref] = node.id; created.push(node);
-      rememberSaved(node, spec.display_name);
+      rememberSaved(node, spec.display_name, cid);
     }
     (spec.edges || []).forEach(e => {
       addEdge(refMap[e.from], e.from_port, refMap[e.to], e.to_port, true);
@@ -1597,12 +1602,12 @@
   }
   // The values a recipe or pattern was saved with: Properties shows them as the default, and marks the
   // saved option "(default)". Any other value a person picks is what the generated scripts use.
-  function rememberSaved(node, from) {
+  function rememberSaved(node, from, pattern) {
     const defs = {}; ((comp(node.type_id) || {}).params || []).forEach(p => { defs[p.key] = p.default; });
     const slots = {};
     if (node.container && node.container.rl) Object.entries(node.container.slots || {}).forEach(([ref, tid]) => {
       slots[ref] = { type_id: tid, params: { ...slotDefaults(tid), ...((node.container.params || {})[ref] || {}) } }; });
-    node.saved = { from, params: { ...defs, ...(node.params || {}) }, slots };
+    node.saved = { from, pattern: pattern || null, params: { ...defs, ...(node.params || {}) }, slots };
   }
   function savedValue(node, key, p) { const s = node && node.saved; return s && s.params && key in s.params ? s.params[key] : p.default; }
   function savedSlotValue(node, ref, tid, p) { const s = node && node.saved && node.saved.slots && node.saved.slots[ref];
@@ -3093,7 +3098,8 @@
       return;
     }
     clearTimeout(guideTimer);
-    guide = { path: payload, index: 0, refs: {}, col: guideStartX(), autoplay: !!payload.autoplay, paused: false, speed: payload.speed || 1 };
+    guide = { path: payload, index: 0, refs: {}, col: guideStartX(), autoplay: !!payload.autoplay, paused: false, speed: payload.speed || 1,
+              pattern: payload.id && catalog.composites["pattern_" + payload.id] ? "pattern_" + payload.id : null, title: payload.title };
     drawGuide();
   }
 
@@ -3182,7 +3188,7 @@
       const idx = Object.keys(guide.refs).length;
       const node = createNode(step.type_id, guide.col, 60 + idx * (NODE_H + 46), { ...(step.params ? { params: { ...step.params } } : {}), ...(step.slots ? { slots: step.slots } : {}) });
       if (!node) { toast("Could not add component.", "error"); return; }
-      rememberSaved(node, guide.title || "the recipe");
+      rememberSaved(node, guide.title || "the recipe", guide.pattern || null);
       if (step.ref) guide.refs[step.ref] = node.id;
       (step.connect_from || []).forEach(item => {
         const ref = typeof item === "string" ? item : item.ref;

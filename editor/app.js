@@ -2529,19 +2529,20 @@
     return ["dataset", "source", "name"].find(k => (ct.params || []).some(p => p.key === k));
   }
   function seedValue(sd, key) { return sd.value || (key === "name" && sd.kind === "gym" ? sd.id : (sd.hf || sd.repo || sd.id)); }
+  const cur = (node) => { const k = seedValueKey(node); return k ? String((node.params || {})[k] || "") : ""; };   // the part's dataset value; a matching seed goes first
   function rankSeeds(node) {
     const present = new Map(); design.nodes.forEach(n => { if (n.id !== node.id) present.set(n.type_id, n); });
     return (catalog.seeds || []).filter(sd => (sd.icons || []).includes(node.type_id) && !(sd.role === "heldout" && TRAINING_DATA.has(node.type_id)))
       .map((sd, i) => {
         const fits = (sd.boost || []).filter(t => present.has(t));
         return { sd, i, fits, score: 1 + 3 * fits.length + (sd.sample ? 0.5 : 0) };
-      }).sort((a, b) => b.score - a.score || a.i - b.i);
+      }).sort((a, b) => ((b.sd.value && b.sd.value === cur(node)) - (a.sd.value && a.sd.value === cur(node))) || b.score - a.score || a.i - b.i);
   }
   function renderSeeds(body, node) {
     const ranked = rankSeeds(node);
     const key = seedValueKey(node), cur = key ? String((node.params || {})[key] || "") : "";
     // The part's own file, from your Project Code: shown first, read from your project folder, never copied here.
-    const own = /\.(jsonl|json|csv|parquet)$/i.test(cur) && !/^s3:/.test(cur) ? cur : "";
+    const own = /\.(jsonl|json|csv|parquet)$/i.test(cur) && !/^s3:/.test(cur) && !ranked.some(x => x.sd.value === cur) ? cur : "";
     if (!ranked.length && !own) return;
     body.appendChild(sectionLabel("Seed datasets for this part"));
     const hint = document.createElement("p"); hint.className = "muted"; hint.style = "font-size:11px;margin:0 0 6px";

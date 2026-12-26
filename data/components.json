@@ -5671,7 +5671,8 @@
    {
     "name": "out_steps",
     "direction": "out",
-    "port_type": "reward_fn"
+    "port_type": "reward_fn",
+    "label": "step scores: points for each turn of a try"
    }
   ],
   "related": [
@@ -5725,7 +5726,8 @@
    {
     "name": "out_shaping",
     "direction": "out",
-    "port_type": "reward_fn"
+    "port_type": "reward_fn",
+    "label": "shaping terms: the cost per tool call, invalid-call penalties and progress bonus, per turn"
    }
   ],
   "related": [
@@ -5794,7 +5796,8 @@
    {
     "name": "out_rules",
     "direction": "out",
-    "port_type": "reward_fn"
+    "port_type": "reward_fn",
+    "label": "rule checks: which written rules a try broke, and the penalty"
    }
   ],
   "related": [

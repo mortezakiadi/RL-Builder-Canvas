@@ -107,7 +107,9 @@ table.pagewrap,table.pagewrap>*>tr>td{border:0;padding:0;margin:0;font-size:inhe
       }).filter(Boolean);
       const outLines = outs.map(p => {
         const to = edges.filter(e => e.source.node === n.id && e.source.port === p.name).filter(e => byId[e.target.node])
-          .map(e => `<b>${esc(label(byId[e.target.node]))}</b> (as ${esc(carries(portOf(byId[e.target.node], e.target.port)))})`);
+          .map(e => { const t = byId[e.target.node], shared = edges.filter(o => o.target.node === t.id && o.target.port === e.target.port).length - 1;
+            const into = shared > 0 ? `into its "${e.target.port.replace(/^in_/, "").replace(/_/g, " ")}" input, with ${shared} other ${shared > 1 ? "lines" : "line"}` : `as ${carries(portOf(t, e.target.port))}`;
+            return `<b>${esc(label(t))}</b> (${esc(into)})`; });
         if (to.length) return `<li>${esc(carries(p))}, used by ${andList(to)}.</li>`;
         return p.port_type === "metric" ? `<li>${esc(carries(p))}: for you to read; no other part needs them.</li>` : `<li>${esc(carries(p))}: nothing on the canvas uses this yet.</li>`;
       });

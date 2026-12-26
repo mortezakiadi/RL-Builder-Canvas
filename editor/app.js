@@ -325,14 +325,21 @@
     let flow = FLOW_SAYS[e.flow_type] || "";
     if (e.target.port === "in_addons") flow = plugs.has(op.port_type) ? FLOW_SAYS.control : "Plugged into the trainer's add-ons input; the trainer uses what it carries.";
     else if (e.flow_type === "control" && !plugs.has(op.port_type)) flow = "";
-    return { title: `${nodeName(s.id)} → ${nodeName(t.id)}`, sends: what(op), arrives: e.target.port === "in_addons" ? "" : what(ip), flow };
+    // An input that several lines share: say which input this line joins and which lines it joins,
+    // since the input's own label describes all of them, not this line.
+    const others = design.edges.filter(o => o.id !== e.id && o.target.node === t.id && o.target.port === e.target.port).map(o => nodeName(o.source.node));
+    const inName = String(e.target.port || "").replace(/^in_/, "").replace(/_/g, " ");
+    const arrives = e.target.port === "in_addons" ? "" : others.length
+      ? `${nodeName(t.id)}'s "${inName}" input, together with the lines from ${others.length > 1 ? others.slice(0, -1).join(", ") + " and " + others[others.length - 1] : others[0]}`
+      : what(ip);
+    return { title: `${nodeName(s.id)} → ${nodeName(t.id)}`, sends: what(op), arrives, shared: others.length > 0, flow };
   }
   let lineTip = null, lineTipTimer = null;
   function showLineTip(e, ev) {
     const say = edgeSays(e); if (!say) return;
     if (!lineTip) { lineTip = document.createElement("div"); lineTip.className = "line-tip"; document.body.appendChild(lineTip); }
     lineTip.innerHTML = `<b>${escapeHtml(say.title)}</b><div>Carries: ${escapeHtml(say.sends)}</div>`
-      + (say.arrives && say.arrives !== say.sends ? `<div>Arrives as: ${escapeHtml(say.arrives)}</div>` : "")
+      + (say.arrives && say.arrives !== say.sends ? `<div>${say.shared ? "Goes into" : "Arrives as"}: ${escapeHtml(say.arrives)}</div>` : "")
       + (say.flow ? `<div class="lt-dim">${escapeHtml(say.flow)}</div>` : "");
     lineTip.style.left = Math.min(window.innerWidth - 300, ev.clientX + 14) + "px"; lineTip.style.top = (ev.clientY + 14) + "px"; lineTip.hidden = false;
   }

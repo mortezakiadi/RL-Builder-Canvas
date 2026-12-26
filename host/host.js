@@ -810,6 +810,59 @@
     let cluster = "rl"; for (const w of words) { if ((cluster + "-" + w).length > 28) break; cluster += "-" + w; }
     return { cluster, bucket: acct ? `rl-canvas-${acct}-${region}` : "", project_dir: m.needs.project ? m.needs.project.folder : "", trial_steps: 3, trial_rows: 16, k8s_version: "1.36", auto_teardown: true, max_hours: 8 };
   }
+  // ------------------------------------------------------------ Deploy, step 4: test the deployment in layers
+  // Layer 1 (the files) always runs. The others are offered only when this computer and account can run
+  // them, and the person picks which. The report says which layers passed and which were skipped, so a
+  // pass on kind or a CPU is never read as a pass on EKS.
+  let testState = { feas: null, picked: new Set(), job: null, loading: false, teardown: true };
+  function testPanelHtml(t) {
+    if (!t.feas) return `<p class="lead">Checks what this computer and your AWS account can test…</p>`;
+    if (t.feas.error) return `<p class="warnline">${esc(t.feas.error)}</p>`;
+    const res = (t.job && t.job.results) || {};
+    const badge = (id) => { const r = res[id]; if (r) return r.ok ? '<span class="tl ok">passed</span>' : '<span class="tl bad">found problems</span>';
+      if (t.job && t.job.status === "done") return (id === "1" || t.job.chosen.includes(id)) ? '<span class="tl skip">not reached</span>' : '<span class="tl skip">skipped</span>';
+      if (t.job && (id === "1" || t.job.chosen.includes(id))) return '<span class="tl run">waiting</span>'; return ""; };
+    const row = (L) => `<div class="tlayer ${L.feasible ? "" : "off"}"><div class="tl-head">
+        ${L.always ? '<input type="checkbox" checked disabled>' : `<input type="checkbox" data-layer="${L.id}" ${t.picked.has(L.id) ? "checked" : ""} ${L.feasible && !(t.job && t.job.status === "running") ? "" : "disabled"}>`}
+        <b>Layer ${esc(L.id)}: ${esc(L.name)}</b> ${L.always ? '<span class="dim">always runs</span>' : ""} ${badge(L.id)}</div>
+      <div class="tl-row"><span class="dim">Proves:</span> ${esc(L.proves)}</div>
+      <div class="tl-row"><span class="dim">Cannot prove:</span> ${esc(L.cannot)}</div>
+      <div class="tl-row dim">Cost: ${esc(L.cost)} · Time: ${esc(L.time)}</div>
+      ${L.feasible ? "" : `<div class="tl-row warnline">Not available here. Missing: ${L.missing.map(esc).join("; ")}</div>`}
+      ${res[L.id] && (res[L.id].problems || []).length ? `<ul class="tl-probs">${res[L.id].problems.slice(0, 20).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${res[L.id] && (res[L.id].notes || []).length ? `<div class="tl-row dim">${res[L.id].notes.map(esc).join(" ")}</div>` : ""}
+      ${res[L.id] && res[L.id].checked != null ? `<div class="tl-row dim">${res[L.id].checked} files checked.</div>` : ""}
+      ${res[L.id] && res[L.id].accepted != null ? `<div class="tl-row dim">${res[L.id].accepted} files accepted by the API server.</div>` : ""}</div>`;
+    const running = t.job && t.job.status === "running";
+    return `<p class="lead">Test the deployment before a training run. Each layer proves some things and not others; a pass on kind or on this computer's CPU is not a pass on EKS. Layer 1 always runs; pick any others. Layers that cannot run here say what is missing.</p>
+      ${t.feas.layers.map(row).join("")}
+      ${t.picked.has("4") ? `<label class="dim"><input type="checkbox" id="tl-teardown" ${t.teardown ? "checked" : ""}> Delete the cluster after the trial</label>` : ""}
+      <div class="sc-actions"><button class="primary" id="tl-run" ${running ? "disabled" : ""}>${running ? "Testing…" : "Run the test"}</button><button id="tl-recheck" ${running ? "disabled" : ""}>Check again what can run</button>${t.feas.layers.some(l => l.id === "2" && l.feasible) ? '<button id="tl-kindoff">Delete the kind cluster</button>' : ""}</div>
+      ${t.job ? `<details ${running ? "open" : ""}><summary>Log</summary><pre class="code">${esc((t.job.log || []).join("\n"))}</pre></details>` : ""}
+      ${t.job && t.job.error ? `<p class="warnline">${esc(t.job.error)}</p>` : ""}
+      ${t.job && t.job.status === "done" ? `<p><b>Report:</b> ${["1", "2", "2b", "3", "4"].map(id => `layer ${id} ${res[id] ? (res[id].ok ? "passed" : "found problems") : (id === "1" || t.job.chosen.includes(id) ? "not reached" : "skipped")}`).join(", ")}.</p>` : ""}`;
+  }
+  function wireTestPanel(B, m, name, render) {
+    const t = testState;
+    const ps = { ...suggestions(name, m), ...projectSettings(name) };
+    const ctx = { profile: (account || {}).profile, region: (account || {}).region, cluster: ps.cluster };
+    const load = async () => { t.loading = true; try { t.feas = await api("/api/test/feasibility", { method: "POST", body: JSON.stringify(ctx) }); } catch (e) { t.feas = { error: e.message }; } t.loading = false; render(); };
+    if (!t.feas && !t.loading) load();
+    B.querySelectorAll("[data-layer]").forEach(c => c.onchange = () => { c.checked ? t.picked.add(c.dataset.layer) : t.picked.delete(c.dataset.layer); render(); });
+    const td = $("tl-teardown"); if (td) td.onchange = () => { t.teardown = td.checked; };
+    const re = $("tl-recheck"); if (re) re.onclick = () => { t.feas = null; render(); };
+    const ko = $("tl-kindoff"); if (ko) ko.onclick = async () => { ko.disabled = true; const r = await api("/api/test/kind-cleanup", { method: "POST", body: "{}" }).catch(e => ({ ok: false })); banner(r.ok ? "The kind cluster is deleted." : "Could not delete the kind cluster.", 3000); };
+    const run = $("tl-run"); if (run) run.onclick = async () => {
+      if (t.picked.has("4") && !confirm("Layer 4 creates the cluster and a GPU machine in your AWS account and runs one training step. It costs money while it runs. Go ahead?")) return;
+      const recipe = RLRecipe.build(graph, cat);
+      const files = { ...m.files, "train_trl.py": RLRecipe.trlScript(recipe), "training-plan.json": JSON.stringify(recipe, null, 2) };
+      const order = ["2", "2b", "3", "4"].filter(x => t.picked.has(x));
+      let r; try { r = await api("/api/test/start", { method: "POST", body: JSON.stringify({ ...ctx, files, layers: order, teardown: t.teardown, needs: m.needs }) }); } catch (e) { banner("Could not start the test: " + e.message, 5000); return; }
+      t.job = { id: r.id, status: "running", log: [], results: {}, chosen: order }; render();
+      const poll = async () => { try { t.job = await api("/api/test/status?id=" + r.id); } catch (e) {} if ($("tl-run")) render(); if (t.job.status === "running") setTimeout(poll, 2500); };
+      setTimeout(poll, 1500);
+    };
+  }
   async function openDeploy(firstTab, find) {
     graph.name = $("design-name").value;
     const name = graph.name || "Untitled";
@@ -856,6 +909,8 @@
              <div class="chk">${projectCheck.data_files.length} data file(s): ${projectCheck.data_files.slice(0, 12).map(f => esc(f.path)).join(", ")}${projectCheck.data_files.length > 12 ? "…" : ""}</div>`}</div>` : ""}
           <h3>Training data in this design</h3>
           ${m.needs.datasets.length ? m.needs.datasets.map((d, k) => `<div class="row"><span><b>${esc(d.part)}</b> <span class="dim">${esc(d.path)}</span></span><button data-preview="${k}">View the data</button></div>`).join("") : '<p class="dim">No dataset part on the canvas.</p>'}`;
+      } else if (section === "test") {
+        body = testPanelHtml(testState);
       } else {
         body = `<p class="lead">Everything needed to run this pipeline on an EKS Auto Mode cluster, filled in from your account and project settings. Download all, then run setup, a trial, the full run and teardown (README.md says how).</p>
           ${m.warnings.length ? `<p class="warnline">${m.warnings.map(esc).join("<br>")}</p>` : ""}
@@ -865,7 +920,7 @@
           <div class="sc-actions"><button class="primary" id="inf-zip">Download all (zip)</button><button id="inf-one">Download ${esc(fileTab.replace(/^k8s\//, ""))}</button><button id="inf-copy">Copy</button>
             <button id="inf-view">See the architecture</button></div>`;
       }
-      modal("Deploy on Amazon EKS", `<div class="tabs dep-secs">${sec("account", "1 · Account setup")}${sec("project", "2 · Project settings")}${sec("files", "3 · Files and download")}</div>${body}`, true);
+      modal("Deploy on Amazon EKS", `<div class="tabs dep-secs">${sec("account", "1 · Account setup")}${sec("project", "2 · Project settings")}${sec("files", "3 · Files and download")}${sec("test", "4 · Test before you pay")}</div>${body}`, true);
       const B = $("modal-body");
       B.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { section = b.dataset.sec; render(); });
       if (section === "account") {
@@ -889,6 +944,8 @@
         $("pj-save").onclick = () => { saveProjectSettings(name, read()); banner("Project settings saved with this design.", 2500); render(); };
         $("pj-check").onclick = async () => { saveProjectSettings(name, read()); try { projectCheck = await api("/api/project/check", { method: "POST", body: JSON.stringify({ folder: read().project_dir }) }); } catch (e) { projectCheck = { exists: false, folder: e.message }; } render(); };
         B.querySelectorAll("[data-preview]").forEach(b => b.onclick = () => openDataViewer(m.needs.datasets[Number(b.dataset.preview)], read().project_dir));
+      } else if (section === "test") {
+        wireTestPanel(B, m, name, render);
       } else {
         B.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { fileTab = b.dataset.tab; find = null; render(); });
         // Opened from a link on the canvas: scroll to the line it points to and mark it.
@@ -1039,7 +1096,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=139";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=140";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

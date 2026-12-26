@@ -32,7 +32,7 @@ import threading
 import time
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNS = os.path.join(ROOT, "runs")
@@ -287,6 +287,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"runner": True, "python": self.python, "packages": check_packages(self.python),
                                "chat": {"available": chat_available(), "model": CHAT["model"], "region": CHAT["region"]},
                                "active": [rid for rid, p in _procs.items() if p.poll() is None]})
+        if u.path == "/api/test/status":
+            import deploy_test
+            return self._json(deploy_test.status((parse_qs(u.query).get("id") or [""])[0]))
         if u.path == "/api/runs":
             os.makedirs(RUNS, exist_ok=True)
             items = []
@@ -297,7 +300,6 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/designs":
             return self._json({"designs": list_designs(), "folder": DESIGNS})
         if u.path == "/api/design":
-            from urllib.parse import parse_qs
             name = (parse_qs(u.query).get("name") or [""])[0]
             f = design_file(name)
             if not name or not os.path.exists(f):
@@ -331,6 +333,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self._chat(body)
         if u.path in ("/api/design", "/api/autosave", "/api/design/delete"):
             return self._design(u.path, body)
+        if u.path in ("/api/test/feasibility", "/api/test/start", "/api/test/kind-cleanup"):
+            import deploy_test
+            fn = {"/api/test/feasibility": deploy_test.feasibility, "/api/test/start": deploy_test.start,
+                  "/api/test/kind-cleanup": lambda b: deploy_test.cleanup_kind()}[u.path]
+            try:
+                return self._json(fn(body))
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 502)
         if u.path in ("/api/account", "/api/account/check", "/api/project/check", "/api/data/preview"):
             import setup_api
             fn = {"/api/account": setup_api.save_account, "/api/account/check": setup_api.check_account,

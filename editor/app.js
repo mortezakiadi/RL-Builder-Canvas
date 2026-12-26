@@ -308,6 +308,40 @@
 
   // ---- geometry ----
   function comp(id) { return catalog.components[id]; }
+  // ---- hover note on a line: what travels over it, in plain words
+  const CARRIES = { prompts: "prompts or tasks", demos: "demonstration examples", pref_pairs: "preference pairs (a better and a worse answer)",
+    labels: "labels", model: "a model's weights", ref_model: "a frozen reference model", critic: "a critic model", reward_fn: "scores",
+    rollouts: "generated answers", env: "an environment the agent acts in", agent: "the agent loop", sandbox: "isolated sandboxes",
+    trajectories: "saved trajectories (every turn of each try)", metric: "measurements", compute: "GPUs", framework: "the training framework",
+    addon: "an add-on", control: "settings or rules", constraint: "a limit to respect", regularizer: "an extra term in the loss" };
+  const FLOW_SAYS = { data: "Data line: the data itself moves along it.", feedback: "Feedback line: a score or signal goes back to the part that learns from it.",
+    control: "Control line: it plugs in settings, compute or a framework; no training data moves along it." };
+  function edgeSays(e) {
+    const s = nodeById(e.source.node), t = nodeById(e.target.node); if (!s || !t) return null;
+    const port = (n, name) => ((comp(n.type_id) || {}).ports || []).find(p => p.name === name) || {};
+    const op = port(s, e.source.port), ip = port(t, e.target.port);
+    const what = (p) => p.label || CARRIES[p.port_type] || String(p.port_type || "").replace(/_/g, " ");
+    const plugs = new Set(["framework", "compute", "control", "addon", "regularizer", "constraint"]);
+    let flow = FLOW_SAYS[e.flow_type] || "";
+    if (e.target.port === "in_addons") flow = plugs.has(op.port_type) ? FLOW_SAYS.control : "Plugged into the trainer's add-ons input; the trainer uses what it carries.";
+    else if (e.flow_type === "control" && !plugs.has(op.port_type)) flow = "";
+    return { title: `${nodeName(s.id)} → ${nodeName(t.id)}`, sends: what(op), arrives: e.target.port === "in_addons" ? "" : what(ip), flow };
+  }
+  let lineTip = null, lineTipTimer = null;
+  function showLineTip(e, ev) {
+    const say = edgeSays(e); if (!say) return;
+    if (!lineTip) { lineTip = document.createElement("div"); lineTip.className = "line-tip"; document.body.appendChild(lineTip); }
+    lineTip.innerHTML = `<b>${escapeHtml(say.title)}</b><div>Carries: ${escapeHtml(say.sends)}</div>`
+      + (say.arrives && say.arrives !== say.sends ? `<div>Arrives as: ${escapeHtml(say.arrives)}</div>` : "")
+      + (say.flow ? `<div class="lt-dim">${escapeHtml(say.flow)}</div>` : "");
+    lineTip.style.left = Math.min(window.innerWidth - 300, ev.clientX + 14) + "px"; lineTip.style.top = (ev.clientY + 14) + "px"; lineTip.hidden = false;
+  }
+  function hideLineTip() { clearTimeout(lineTipTimer); if (lineTip) lineTip.hidden = true; }
+  function wireLineTip(el, e) {
+    el.addEventListener("mouseenter", (ev) => { clearTimeout(lineTipTimer); lineTipTimer = setTimeout(() => showLineTip(e, ev), 250); });
+    el.addEventListener("mousemove", (ev) => { if (lineTip && !lineTip.hidden) { lineTip.style.left = Math.min(window.innerWidth - 300, ev.clientX + 14) + "px"; lineTip.style.top = (ev.clientY + 14) + "px"; } });
+    el.addEventListener("mouseleave", hideLineTip);
+  }
   function nodeById(id) { return design.nodes.find(n => n.id === id); }
   function portList(ct, dir) { return (ct.ports || []).filter(p => p.direction === dir); }
   // Local offset (relative to a node's top-left) of a port anchor on a given side.
@@ -1071,6 +1105,7 @@
       hit.setAttribute("d", d);
       hit.setAttribute("class", "edge-hit");
       hit.dataset.edge = e.id;
+      wireLineTip(hit, e);
       edgesLayer.appendChild(hit);
       edgesLayer.appendChild(path);
       // The label is a badge in the line's colour sitting ON the line, at the first free spot
@@ -1168,7 +1203,7 @@
       l.setAttribute("d", `M${x1},${y1} L${x2},${y2}`); l.setAttribute("class", "edge tag-stub" + (sel ? " selected" : ""));
       l.style.stroke = col; l.style.strokeWidth = path.style.strokeWidth || "2"; l.style.strokeDasharray = path.style.strokeDasharray || "none";
       l.style.markerEnd = arrow ? path.style.markerEnd : "none"; l.dataset.edge = e.id; edgesLayer.appendChild(l);
-      const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", l.getAttribute("d")); hit.setAttribute("class", "edge-hit"); hit.dataset.edge = e.id; edgesLayer.appendChild(hit);
+      const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", l.getAttribute("d")); hit.setAttribute("class", "edge-hit"); hit.dataset.edge = e.id; wireLineTip(hit, e); edgesLayer.appendChild(hit);
     };
     const c1 = { x: a.x + sx * (TAG_STUB + TAG_R), y: a.y + sy * (TAG_STUB + TAG_R) };
     const c2 = { x: b.x + tx * (TAG_STUB + TAG_R), y: b.y + ty * (TAG_STUB + TAG_R) };

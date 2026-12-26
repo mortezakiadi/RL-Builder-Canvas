@@ -455,3 +455,6 @@ path.edge.assoc-dim-line { opacity: .2; transition: opacity .2s; }
 .term { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); }
 .term.on { background: rgba(34,197,94,.15); border-color: #22c55e; }
 button.term.add { background: transparent; color: #fbbf24; border: 1px dashed #f59e0b; cursor: pointer; }
+
+.line-tip { position: fixed; z-index: 50; max-width: 280px; background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 7px 9px; font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.line-tip b { color: #f8fafc; } .line-tip .lt-dim { color: #94a3b8; margin-top: 3px; }

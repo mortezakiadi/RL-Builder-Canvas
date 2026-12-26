@@ -342,8 +342,13 @@
       + (say.arrives && say.arrives !== say.sends ? `<div>${say.shared ? "Goes into" : "Arrives as"}: ${escapeHtml(say.arrives)}</div>` : "")
       + (say.flow ? `<div class="lt-dim">${escapeHtml(say.flow)}</div>` : "");
     lineTip.style.left = Math.min(window.innerWidth - 300, ev.clientX + 14) + "px"; lineTip.style.top = (ev.clientY + 14) + "px"; lineTip.hidden = false;
+    if (lineTipEdge && lineTipEdge !== e.id) flowLine(lineTipEdge, false);
+    lineTipEdge = e.id; flowLine(e.id, true);
   }
-  function hideLineTip() { clearTimeout(lineTipTimer); if (lineTip) lineTip.hidden = true; }
+  // The hovered line flows while its note is shown (and its numbered stubs, for a tagged line).
+  let lineTipEdge = null;
+  function flowLine(id, on) { svg.querySelectorAll(`path.edge[data-edge="${id}"]`).forEach(p => p.classList.toggle("hover-flow", on)); }
+  function hideLineTip() { clearTimeout(lineTipTimer); if (lineTip) lineTip.hidden = true; if (lineTipEdge) { flowLine(lineTipEdge, false); lineTipEdge = null; } }
   function wireLineTip(el, e) {
     el.addEventListener("mouseenter", (ev) => { clearTimeout(lineTipTimer); lineTipTimer = setTimeout(() => showLineTip(e, ev), 250); });
     el.addEventListener("mousemove", (ev) => { if (lineTip && !lineTip.hidden) { lineTip.style.left = Math.min(window.innerWidth - 300, ev.clientX + 14) + "px"; lineTip.style.top = (ev.clientY + 14) + "px"; } });
@@ -1207,7 +1212,7 @@
     const [sx, sy] = out[a.side] || [1, 0], [tx, ty] = out[b.side] || [-1, 0];
     const stub = (x1, y1, x2, y2, arrow) => {
       const l = document.createElementNS(NS, "path");
-      l.setAttribute("d", `M${x1},${y1} L${x2},${y2}`); l.setAttribute("class", "edge tag-stub" + (sel ? " selected" : ""));
+      l.setAttribute("d", `M${x1},${y1} L${x2},${y2}`); l.dataset.edge = e.id; l.setAttribute("class", "edge tag-stub" + (sel ? " selected" : ""));
       l.style.stroke = col; l.style.strokeWidth = path.style.strokeWidth || "2"; l.style.strokeDasharray = path.style.strokeDasharray || "none";
       l.style.markerEnd = arrow ? path.style.markerEnd : "none"; l.dataset.edge = e.id; edgesLayer.appendChild(l);
       const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", l.getAttribute("d")); hit.setAttribute("class", "edge-hit"); hit.dataset.edge = e.id; wireLineTip(hit, e); edgesLayer.appendChild(hit);

@@ -458,3 +458,4 @@ button.term.add { background: transparent; color: #fbbf24; border: 1px dashed #f
 
 .line-tip { position: fixed; z-index: 50; max-width: 280px; background: #0f172a; color: #e2e8f0; border: 1px solid #475569; border-radius: 8px; padding: 7px 9px; font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .line-tip b { color: #f8fafc; } .line-tip .lt-dim { color: #94a3b8; margin-top: 3px; }
+path.edge.hover-flow { stroke-dasharray: 10 7 !important; stroke-width: 3 !important; animation: rlc-flow .7s linear infinite; filter: drop-shadow(0 0 4px rgba(245,158,11,.8)); }

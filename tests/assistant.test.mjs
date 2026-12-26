@@ -370,7 +370,7 @@ test("the Post-Training-with-RL example exports a real reward, Bedrock access an
   assert.ok(A.validate(graph, cat).valid);
   const script = R.trlScript(R.build(graph, cat));
   assert.match(script, /rlc_scorer\("task\.reward:batch_rewards", "outcome", name="scorer_n\d+", mode="hybrid"\)/);
-  assert.match(script, /rlc_load\("data\/prompts_train\.jsonl", "task\.prompt:build_messages"\)/);
+  assert.match(script, /rlc_load\("data\/prompts_train\.jsonl", "task\.prompt:build_messages", size=200\)/);
   const f = I.build(graph, cat).files;
   assert.match(f["deploy/common.sh"], /NEEDS_BEDROCK=1/);
   assert.match(f["k8s/90-evaluation.yaml"], /jobs\.generate --model \/work\/stage1-grpo/);

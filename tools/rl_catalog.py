@@ -823,7 +823,7 @@ comp("human_eval", "Human Evaluation", E,
 # ---------------------------------------------------------------------------
 comp("fw_trl", "TRL (Hugging Face)", F,
      "Python library with SFT, Reward, GRPO, RLOO, DPO (including IPO and other loss types) and KTO trainers; PPO, ORPO, Online DPO and CPO/SimPO in its experimental package.",
-     [pout("fw", "framework")], "infra", [text("version", "Version", "1.20")], ["sft_trainer", "grpo_trainer"], glyph="box")
+     [pout("fw", "framework")], "infra", [text("version", "Version", "1.20.0")], ["sft_trainer", "grpo_trainer"], glyph="box")
 comp("fw_openrlhf", "OpenRLHF", F,
      "Ray + vLLM + DeepSpeed framework. SFT, reward model, PPO, REINFORCE++, GRPO, RLOO, DPO/IPO/cDPO.",
      [pout("fw", "framework")], "infra", [text("version", "Version", "0.12")], ["ppo_trainer"], glyph="box")
@@ -911,7 +911,7 @@ comp("ref_refreshed", "Refreshed reference (TR-DPO)", M,
 _POLICY = {"ref": "policy", "type_id": "policy_slot", "role": "trainable", "allowed": ["policy_slot"],
            "why": "Loaded from the model input. This is the copy that learns."}
 _ROLLOUT = {"ref": "rollout", "type_id": "rollout_engine", "role": "synced", "allowed": ["rollout_engine"],
-            "params": {"engine": "HF generate"}, "show": ["engine", "vllm_mode", "gpu_memory_utilization"],
+            "params": {"engine": "HF generate"}, "show": ["engine", "vllm_mode", "gpu_memory_utilization", "top_p", "max_model_len", "dtype"],
             "why": "Writes the answers that get scored. After every update it receives the policy's new weights."}
 _REF_ALL = ["reference_model", "ref_precomputed", "ref_checkpoint", "ref_refreshed"]
 # GRPO, RLOO and Online DPO start with vLLM sharing the training GPUs (TRL's colocate mode): the

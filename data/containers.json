@@ -53,7 +53,10 @@
     "show": [
      "engine",
      "vllm_mode",
-     "gpu_memory_utilization"
+     "gpu_memory_utilization",
+     "top_p",
+     "max_model_len",
+     "dtype"
     ],
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,
@@ -135,7 +138,10 @@
     "show": [
      "engine",
      "vllm_mode",
-     "gpu_memory_utilization"
+     "gpu_memory_utilization",
+     "top_p",
+     "max_model_len",
+     "dtype"
     ],
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,
@@ -246,7 +252,10 @@
     "show": [
      "engine",
      "vllm_mode",
-     "gpu_memory_utilization"
+     "gpu_memory_utilization",
+     "top_p",
+     "max_model_len",
+     "dtype"
     ],
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,
@@ -313,7 +322,10 @@
     "show": [
      "engine",
      "vllm_mode",
-     "gpu_memory_utilization"
+     "gpu_memory_utilization",
+     "top_p",
+     "max_model_len",
+     "dtype"
     ],
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,
@@ -383,7 +395,10 @@
     "show": [
      "engine",
      "vllm_mode",
-     "gpu_memory_utilization"
+     "gpu_memory_utilization",
+     "top_p",
+     "max_model_len",
+     "dtype"
     ],
     "why": "Writes the answers that get scored. After every update it receives the policy's new weights.",
     "dx": 0,

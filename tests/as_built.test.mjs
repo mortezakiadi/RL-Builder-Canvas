@@ -124,11 +124,39 @@ test("every setting on the agent recipes reaches the deploy, is refused when it 
   const refused = (k) => new RegExp(`"${k}"`).test(checks.slice(checks.indexOf("agentic RL: an agent that acts"), checks.indexOf("const tr = trainers(v);")));
   const orphans = new Set();
   for (const [, c] of AGENT_RECIPES) for (const n of c.nodes) {
-    const types = [n.type_id, ...(((containers[n.type_id] || {}).children) || []).map(ch => ch.type_id)];
-    for (const tp of types) for (const p of (comps[tp] || {}).params || []) {
+    // A box shows only some of a piece's settings ("show"); the rest are the trainer's own.
+    const types = [[n.type_id, null], ...(((containers[n.type_id] || {}).children) || []).map(ch => [ch.type_id, ch.show || null])];
+    for (const [tp, show] of types) for (const p of ((comps[tp] || {}).params || []).filter(p => !show || show.includes(p.key))) {
       const id = `${tp}.${p.key}`;
       if (!PLUMBING[id] && !reached(p.key) && !refused(p.key)) orphans.add(`${id} ("${p.label}") is shown but neither reaches the deploy nor is checked`);
     }
   }
   assert.deepEqual([...orphans].sort(), []);
+});
+
+// The quiz recipe runs on TRL: a setting reaches the script when it has a TRL name (passed to GRPOConfig),
+// when host/recipe.js reads it, or when Validate refuses what TRL cannot run.
+const TRL_PLUMBING = {
+  "base_model.size_b": "used to size the GPUs; the model id decides what is loaded",
+  "prompt_dataset.format": "describes the prompt column; TRL reads both forms, and a prompt builder always makes chat messages",
+  "prompt_dataset.reference": "describes which extra columns the scorer uses; TRL passes every column to it",
+  "reference_model.share_weights_lora": "only applies with a LoRA adapter, which this recipe does not use",
+  "project_code.folder": "packed by setup.sh", "project_code.python_path": "set as PYTHONPATH by the job",
+  "gpu_pool.gpu": "picks the machines", "gpu_pool.count": "picks the machines",
+  "rollout_engine.engine": "vLLM turns on use_vllm; Validate refuses SGLang for TRL",
+};
+test("every setting the quiz recipe shows reaches the TRL script or is refused", () => {
+  const comps = Object.fromEntries(JSON.parse(read("data/components.json")).map(c => [c.id, c]));
+  const containers = JSON.parse(read("data/containers.json"));
+  const code = read("host/recipe.js") + read("host/infra.js"), checks = read("host/assistant.js");
+  const used = (k) => new RegExp(`(?:P\\([^)]*"${k}"\\)|params\\.${k}\\b|params \\|\\| \\{\\}\\)\\.${k}\\b|\\bp\\.${k}\\b)`).test(code) || new RegExp(`"${k}"`).test(checks);
+  const orphans = [];
+  for (const n of composites.pattern_ptrl_grpo_quiz.nodes) {
+    const types = [[n.type_id, null], ...(((containers[n.type_id] || {}).children) || []).map(ch => [ch.type_id, ch.show || null])];
+    for (const [tp, show] of types) for (const p of ((comps[tp] || {}).params || []).filter(p => !show || show.includes(p.key))) {
+      const id = `${tp}.${p.key}`;
+      if (!p.trl && !TRL_PLUMBING[id] && !used(p.key)) orphans.push(`${id} ("${p.label}")`);
+    }
+  }
+  assert.deepEqual([...new Set(orphans)].sort(), []);
 });

@@ -319,18 +319,12 @@
         const G = Number(P(run, "tries_per_task"));
         if (Number(P(g, "num_generations")) !== G)
           err(g.id, "agent_group_size_match", `${name(v, g)}'s "Group size G" is ${P(g, "num_generations")} but ${name(v, run)}'s "Tries per task" is ${G}. The tries of one task are the group, so set both to the same number.`);
-        if (sl.rollout && Number(SP("rollout", "n")) !== G)
-          err(g.id, "agent_rollout_n_match", `The Rollout Engine in ${name(v, g)}'s box makes ${SP("rollout", "n")} samples per prompt, but the runner makes ${G} tries per task. Set "Samples per prompt" to ${G}.`);
         if (sl.rollout && SP("rollout", "vllm_mode") === "colocate")
           err(g.id, "agent_rollout_server", `The agents call a separate vLLM server on its own GPU, so the Rollout Engine's "vLLM mode" must be server.`);
-        if (sl.rollout && Number(SP("rollout", "temperature")) !== Number(P(g, "temperature")))
-          err(g.id, "agent_temperature_match", `The Rollout Engine's temperature (${SP("rollout", "temperature")}) and ${name(v, g)}'s "Rollout temperature" (${P(g, "temperature")}) must be the same.`);
         if (harness) {
           const mt = Number(P(harness, "max_tokens"));
           if (Number(P(g, "max_completion_length")) !== mt)
             err(g.id, "agent_reply_length_match", `${name(v, g)}'s "Max completion tokens" (${P(g, "max_completion_length")}) and ${name(v, harness)}'s "Most tokens per reply" (${mt}) are the same limit. Set both to the same number.`);
-          if (sl.rollout && Number(SP("rollout", "max_new_tokens")) !== mt)
-            err(g.id, "agent_rollout_tokens_match", `The Rollout Engine's "Max new tokens" (${SP("rollout", "max_new_tokens")}) must equal ${name(v, harness)}'s "Most tokens per reply" (${mt}).`);
         }
         const per = Number(P(g, "per_device_train_batch_size")) * Number(P(g, "gradient_accumulation_steps"));
         if (G > 0 && per % G !== 0)
@@ -368,6 +362,19 @@
       if (steps && P(steps, "how") !== "rules in code")
         err(steps.id, "step_scorer_not_built", `${name(v, steps)}: "${P(steps, "how")}" is not built in the deploy kit yet. Today the gym's grader scores each turn by its rules in code.`);
     }
+    // TRL trainers: the rollout engine in the box runs inside TRL, so only TRL's own options can apply.
+    trainers(v).forEach(t => {
+      const fwNode = v.edges.filter(e => e.target.node === t.id && e.target.port === "in_addons").map(e => v.byId[e.source.node]).find(n => n && /^fw_/.test(n.type_id));
+      if (fwNode && fwNode.type_id !== "fw_trl") return;
+      if (v.present.has("harbor_runner")) return;
+      const r = boxSlots(v, t).find(x => x.ref === "rollout" && x.active); if (!r) return;
+      const RP = (k) => { if ((r.params || {})[k] !== undefined) return r.params[k]; const d = ((v.cat.components[r.type_id] || {}).params || []).find(p => p.key === k); return d ? d.default : undefined; };
+      const mode = RP("vllm_mode"), dt = RP("dtype");
+      if (RP("engine") === "vLLM" && mode === "colocate" && dt && dt !== "auto")
+        out.push({ rule_id: "trl_colocate_dtype", severity: "error", node_id: t.id, message: `${name(v, t)}: in colocate mode TRL's vLLM uses the model's own number format, so the Rollout Engine's "Generation dtype" must be auto. Use server mode to set it.` });
+      if (RP("engine") === "SGLang")
+        out.push({ rule_id: "trl_sglang_not_built", severity: "error", node_id: t.id, message: `${name(v, t)}: TRL generates with vLLM or with Hugging Face generate. SGLang in the Rollout Engine is not built for TRL designs.` });
+    });
     const tr = trainers(v);
     tr.forEach(t => {
       const ct = v.comp(t), m = ct.method, nm = name(v, t);

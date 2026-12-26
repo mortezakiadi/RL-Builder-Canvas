@@ -306,7 +306,7 @@
     files["k8s/04-network-policies.yaml"] = netpolYaml(nodes.some(n => n.id === "sandbox"));
     files["k8s/05-training-script.yaml"] = scriptConfigMap(R.trlScript(recipe));
     const objects = diagramObjects(nodes, Object.values(pools), recipe, { usesHub, tracker: tracker && P(tracker, "backend"), ray: !nodes.some(n => n.id === "sandboxes") && recipe.stages.some(s => s.framework === "veRL" || s.framework === "OpenRLHF"), sandbox: nodes.some(n => n.id === "sandbox"), agentic: nodes.some(n => n.id === "sandboxes"), cluster: ((settings || {}).project || {}).cluster || "rl-canvas" });
-    files["k8s/Dockerfile"] = dockerfile();
+    files["k8s/Dockerfile"] = dockerfile((recipe.stages.find(st => st.framework === "TRL" && st.framework_version) || {}).framework_version);
     if (agentic) {
       // The trainer is the kit's own agentic GRPO Job (one GPU), not a veRL RayJob.
       for (let k = warnings.length - 1; k >= 0; k--) if (/RayJob runs a placeholder/.test(warnings[k])) warnings.splice(k, 1);
@@ -896,7 +896,7 @@ ${podCommon(perNode, family)}
           command: ["bash", "-c"]
           args:
             - |
-              ${fetch}exec vllm serve "${local}" --gpu-memory-utilization 0.9 --tensor-parallel-size ${perNode} --weight-transfer-config '{"backend": "nccl"}' --logprobs-mode processed_logprobs --port 8000
+              ${fetch}exec vllm serve "${local}" --gpu-memory-utilization ${(s.vllm_server || {}).gpu_memory_utilization ?? 0.9}${(s.vllm_server || {}).max_model_len ? ` --max-model-len ${s.vllm_server.max_model_len}` : ""}${(s.vllm_server || {}).dtype && s.vllm_server.dtype !== "auto" ? ` --dtype ${s.vllm_server.dtype === "float16" ? "half" : s.vllm_server.dtype}` : ""} --tensor-parallel-size ${perNode} --weight-transfer-config '{"backend": "nccl"}' --logprobs-mode processed_logprobs --port 8000
           envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
           env:
             - { name: VLLM_SERVER_DEV_MODE, value: "1" }
@@ -1092,11 +1092,13 @@ data:
 ${body}
 `;
   }
-  function dockerfile() {
+  function dockerfile(trlVersion) {
+    // The TRL part's "version" setting: 1.20 means any 1.20.x, 1.20.0 means exactly that one.
+    const v = String(trlVersion || "1.20.0"), pin = v.split(".").length >= 3 ? `==${v}` : `~=${v}.0`;
     return `# Trainer image: vLLM's image already has CUDA, PyTorch and vLLM; TRL goes on top.
 # deploy/setup.sh builds it with AWS CodeBuild and pushes it to Amazon ECR, so nothing large is built on your computer.
 FROM ${VLLM_IMAGE}
-RUN pip install --no-cache-dir "trl[peft]==1.20.0" "datasets>=3" accelerate boto3 awscli math-verify
+RUN pip install --no-cache-dir "trl[peft]${pin}" "datasets>=3" accelerate boto3 awscli math-verify
 WORKDIR /work
 ENTRYPOINT []
 `;

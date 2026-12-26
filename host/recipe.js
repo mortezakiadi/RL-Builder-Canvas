@@ -40,7 +40,7 @@
         const ct = v.comp(n);
         if (n.type_id === "ric_data" && !ric) ric = { rewards: allRewards(n, "in_rewards"), names: String(P(n, "names") || "").split(",").map(x => x.trim()).filter(Boolean), decimals: Number(P(n, "decimals") ?? 2) };
         const ds = (ct.params || []).find(p => p.key === "dataset");
-        if (ds) return { dataset: P(n, "dataset"), prompt_builder: (ct.params || []).some(p => p.key === "prompt_builder") ? (P(n, "prompt_builder") || "") : "", via: chain.map(x => v.comp(x).display_name), ...(ric ? { ric } : {}) };
+        if (ds) return { dataset: P(n, "dataset"), size: (ct.params || []).some(p => p.key === "size") ? Number(P(n, "size")) || null : null, prompt_builder: (ct.params || []).some(p => p.key === "prompt_builder") ? (P(n, "prompt_builder") || "") : "", via: chain.map(x => v.comp(x).display_name), ...(ric ? { ric } : {}) };
         const inPort = (ct.ports || []).find(p => p.direction === "in" && ["prompts", "demos", "pref_pairs", "labels", "rollouts"].includes(p.port_type));
         if (!inPort) return { dataset: null, generated: ct.display_name, via: chain.map(x => v.comp(x).display_name) };
         n = up(n.id, inPort.name);
@@ -89,7 +89,7 @@
         if (tmpl && tmpl.type_id === "chat_template") { args.assistant_only_loss = !!P(tmpl, "assistant_only_loss"); args.packing = !!P(tmpl, "packing"); }
       }
       // what the trainer box holds
-      let refCheckpoint = null, groupFilter = null;
+      let refCheckpoint = null, groupFilter = null, vllmServer = null;
       (A.boxSlots ? A.boxSlots(graph, cat, t) : []).forEach(sl => {
         if (sl.ref === "ref" && sl.active) {
           if (sl.type_id === "ref_precomputed") args.precompute_ref_log_probs = true;
@@ -100,6 +100,11 @@
         if (sl.ref === "rollout" && sl.active && sl.params.engine === "vLLM" && ["grpo", "rloo", "online_dpo"].includes(m)) {
           args.use_vllm = true; args.vllm_mode = sl.params.vllm_mode || "colocate";
           if (args.vllm_mode === "colocate") args.vllm_gpu_memory_utilization = sl.params.gpu_memory_utilization ?? 0.3;
+          // The rollout engine's own settings: top-p and the context length are TRL options; samples per prompt,
+          // temperature and new tokens are the trainer's own (Validate makes the two agree).
+          if (sl.params.top_p != null && Number(sl.params.top_p) !== 1) args.top_p = Number(sl.params.top_p);
+          if (args.vllm_mode === "colocate" && sl.params.max_model_len) args.vllm_max_model_length = Number(sl.params.max_model_len);
+          vllmServer = { gpu_memory_utilization: Number(sl.params.gpu_memory_utilization ?? 0.9), max_model_len: sl.params.max_model_len ? Number(sl.params.max_model_len) : null, dtype: sl.params.dtype || "auto" };
         }
       });
       // add-ons: SFT anchor -> multi-loss DPO, vLLM mode
@@ -125,6 +130,7 @@
       const sweep = sw ? String(P(sw, "weights") || "").split(",").map(Number).filter(x => Number.isFinite(x) && x >= 0 && x <= 1) : null;
       return {
         node_id: t.id, method: m, name: ct.display_name, output_dir: outDir[t.id], framework: fw ? cat.frameworks[fw.type_id].name : "TRL",
+        framework_version: fw ? String(P(fw, "version") || "") : "", vllm_server: vllmServer,
         model: modelOf(t), data: datasetOf(t, DATA_PORT[m]), args,
         rewards: ["grpo", "rloo", "reinforce_pp", "ppo"].includes(m) ? rewardsOf(t, "in_reward") : (m === "online_dpo" ? rewardsOf(t, "in_judge") : []),
         has_ref: !!up(t.id, "in_ref"), has_critic: !!up(t.id, "in_critic"), ref_checkpoint: refCheckpoint,
@@ -258,9 +264,10 @@ def rlc_import(spec):
     return getattr(importlib.import_module(mod), name)
 
 
-def rlc_load(path, prompt_builder=""):
+def rlc_load(path, prompt_builder="", size=None):
     """A Hugging Face dataset id, a file (.json, .jsonl, .parquet, .csv) or an s3:// file.
-    With a prompt builder, each row also gets a 'prompt' made by your function."""
+    With a prompt builder, each row also gets a 'prompt' made by your function. size keeps the
+    first rows (the Prompt Dataset's "Number of prompts")."""
     from datasets import load_dataset
     if path.startswith("s3://"):
         import boto3
@@ -271,6 +278,8 @@ def rlc_load(path, prompt_builder=""):
         path = local
     kind = {".json": "json", ".jsonl": "json", ".parquet": "parquet", ".csv": "csv"}.get(os.path.splitext(path)[1].lower())
     ds = load_dataset(kind, data_files=path, split="train") if kind else load_dataset(path, split="train")
+    if size and size < len(ds):
+        ds = ds.select(range(int(size)))
     if prompt_builder:
         build = rlc_import(prompt_builder)
         ds = ds.map(lambda row: {"prompt": build(row)})
@@ -690,7 +699,7 @@ def spin_pairs(model_id, demos, max_new_tokens):
       if (s.verl_filter_groups) lines.push(`# Dynamic sampling (drop same-reward groups) is set on the canvas, but TRL's GRPO has no such option, so it is left out here.`,
         `# In veRL it is algorithm.filter_groups: enable=True, metric=${s.verl_filter_groups.metric}, max_num_gen_batches=${s.verl_filter_groups.max_num_gen_batches} (see training-plan.json).`);
       if (s.method === "spin") { spinStage(lines, s, i, ds); const body = lines.splice(stageStart).map(l => l ? "    " + l : l); lines.push(`if rlc_stage(${i + 1}):`, ...body, ""); return; }
-      lines.push(`train_dataset_${i + 1} = rlc_data(rlc_load(${ds}${s.data.prompt_builder ? ", " + py(s.data.prompt_builder) : ""}))`);
+      lines.push(`train_dataset_${i + 1} = rlc_data(rlc_load(${ds}${s.data.prompt_builder ? ", " + py(s.data.prompt_builder) : ""}${s.data.size ? `, size=${s.data.size}` : ""}))`);
       if (s.data.ric) lines.push(`train_dataset_${i + 1} = rlc_ric(train_dataset_${i + 1}, [${xf[i].ric.names.join(", ")}], ${py(s.data.ric.names)}, decimals=${py(s.data.ric.decimals)})  # Rewards-in-Context: scores written into each prompt`);
       const args = Object.entries(s.args).filter(([k]) => k !== "temperature" || ["grpo", "rloo", "online_dpo", "ppo"].includes(s.method));
       lines.push(`args_${i + 1} = rlc_args(${Cfg},`);

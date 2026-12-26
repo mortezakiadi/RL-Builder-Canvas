@@ -4851,7 +4851,7 @@
     "key": "version",
     "label": "Version",
     "type": "text",
-    "default": "1.20",
+    "default": "1.20.0",
     "hint": "",
     "src": "typical"
    }

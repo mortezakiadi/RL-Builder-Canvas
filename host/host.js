@@ -845,7 +845,7 @@
   function wireTestPanel(B, m, name, render) {
     const t = testState;
     const ps = { ...suggestions(name, m), ...projectSettings(name) };
-    const ctx = { profile: (account || {}).profile, region: (account || {}).region, cluster: ps.cluster };
+    const ctx = { profile: (account || {}).profile, region: (account || {}).region, cluster: ps.cluster, agentic: !!m.files["agentic/agentic.json"] };
     const load = async () => { t.loading = true; try { t.feas = await api("/api/test/feasibility", { method: "POST", body: JSON.stringify(ctx) }); } catch (e) { t.feas = { error: e.message }; } t.loading = false; render(); };
     if (!t.feas && !t.loading) load();
     B.querySelectorAll("[data-layer]").forEach(c => c.onchange = () => { c.checked ? t.picked.add(c.dataset.layer) : t.picked.delete(c.dataset.layer); render(); });
@@ -1096,7 +1096,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=140";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=141";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

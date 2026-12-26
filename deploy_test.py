@@ -7,7 +7,9 @@ or were skipped, so a pass in a cheaper place is never read as a pass on EKS.
      (--dry-run=server), after the add-on definitions the files use (KEDA) are installed
   2b EKS without GPUs: the same dry run against the project's own EKS cluster, plus an IAM check that the
      pods' role may use the bucket, the queue and Bedrock
-  3  the agent kit on this computer's CPU with a tiny model (not built yet)
+  3  the agent kit on this computer's CPU with a tiny model (tools/cpu_test/run.py), in its own Python
+     environment in ~/.rl-canvas/cpu-test, made the first time: S3 and SQS are a local stand-in, so
+     nothing reaches AWS
   4  the real one-step trial on EKS: run.sh trial, then teardown if asked
 Layers 2 to 4 are offered only when this computer and account can run them; feasibility() says what
 is missing otherwise. Everything runs through Python and Docker, so it works the same on Windows,
@@ -18,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -33,7 +36,7 @@ LAYERS = [
     {"id": "2b", "name": "Dry run on your EKS cluster, no GPUs", "cost": "the cluster's control plane while it exists; no machines start", "time": "about 1 minute",
      "proves": "EKS itself accepts every object, the runtime and add-ons exist, and the pods' role may use the bucket, the queue and Bedrock.",
      "cannot": "That the pods start, that the model fits, or that training works."},
-    {"id": "3", "name": "Agent kit on this computer's CPU", "cost": "free", "time": "about 15 minutes, about 8 GB of disk",
+    {"id": "3", "name": "Agent kit on this computer's CPU", "cost": "free; nothing reaches AWS", "time": "about 5 minutes (the first time also about 15 minutes to install PyTorch and download a 1 GB model), about 5 GB of disk",
      "proves": "The gym, the agent loop, the grader, the reward and the LoRA update run end to end with a tiny model.",
      "cannot": "vLLM serving, loading a new adapter into vLLM, CUDA, half-precision numbers or GPU memory fit."},
     {"id": "4", "name": "One-step trial on EKS with a GPU", "cost": "a GPU machine for about 30 to 60 minutes, plus the cluster", "time": "about 1 hour",
@@ -102,9 +105,18 @@ def feasibility(body: dict) -> dict:
             if L["id"] == "4" and not cluster and aws_ok:
                 miss.append("a cluster name in Project settings")
         if L["id"] == "3":
-            miss.append("not built yet: comes after the other layers")
+            if not body.get("agentic"):
+                miss.append("built for agent designs so far (a design with a Runner); other designs come later")
+            if free < (2 if os.path.exists(_venv_python()) else 6):
+                miss.append(f"{2 if os.path.exists(_venv_python()) else 6} GB of free disk (now {free:.1f} GB)")
+            if not os.path.exists(_venv_python()) and sys.version_info < (3, 10):
+                miss.append("Python 3.10 or later for serve.py")
         out.append({**L, "feasible": not miss, "missing": miss})
     return {"layers": out, "free_gb": round(free, 1), "os": os.name}
+VENV = os.path.join(os.path.expanduser("~"), ".rl-canvas", "cpu-test")
+CPU_PACKAGES = ["torch", "transformers>=4.51,<5", "peft>=0.15", "mcp==1.30.0", "openai>=1.60", "boto3>=1.35", "moto[server]>=5", "numpy"]
+def _venv_python():
+    return os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
 # ------------------------------------------------------------------ layer 1
 PLACEHOLDER = re.compile(r"\b(?:YOUR_[A-Z_]+|AGENT_[A-Z_]+|TRIAL_[A-Z_]+|GPU_FAMILY|RUNTIME_CLASS|MAX_PARALLEL)\b")
 def layer1(files: dict) -> dict:
@@ -248,6 +260,29 @@ def _layer2b(job, files_dir, body):
     else:
         job["log"].append("IAM: the pods' role does not exist yet (setup.sh creates it); skipped")
     return {"ok": not problems, "accepted": ok, "problems": problems}
+def _layer3(job, files_dir):
+    py = _venv_python()
+    if not os.path.exists(py):
+        job["log"].append("making the Python environment for this layer (only the first time; about 15 minutes)")
+        rc, out = _run([sys.executable, "-m", "venv", VENV], 300)
+        if rc == 0:
+            rc, out = _run([py, "-m", "pip", "install", "-q", *CPU_PACKAGES], 3600)
+        if rc != 0:
+            return {"ok": False, "problems": [f"could not install the packages: {out.strip()[-300:]}"]}
+    job["log"].append("running the agent kit on this computer's CPU with a tiny model (about 5 minutes)")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "cpu_test", "run.py")
+    rc, out = _run([py, script, files_dir], 7200, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    try:
+        r = json.load(open(os.path.join(files_dir, "report.json")))
+    except (OSError, ValueError):
+        return {"ok": False, "problems": [f"the CPU run stopped without a report: {out.strip()[-400:]}"]}
+    parts = r.get("parts", {})
+    problems = [f"{k}: {v}" for k, v in parts.items() if v != "ok"] + ([r["error"]] if r.get("error") else [])
+    st = r.get("step", {})
+    notes = [f"{r.get('tries', 0)} tries, tool calls per try {r.get('tool_calls_per_try')}, rewards {r.get('rewards')}; "
+             f"the training step updated the LoRA adapter on {st.get('trained_tokens', 0)} tokens in {r.get('minutes')} minutes, with {r.get('model')}."] + r.get("notes", [])
+    job["log"] += [f"{k}: {v}" for k, v in parts.items()]
+    return {"ok": bool(r.get("ok")) and not problems, "problems": problems, "notes": notes}
 def _layer4(job, files_dir, body):
     env = _aws_env(body.get("profile"), body.get("region") or "us-west-2")
     log_path = os.path.join(files_dir, "trial.log")
@@ -265,7 +300,7 @@ def _layer4(job, files_dir, body):
 def start(body: dict) -> dict:
     """Runs the chosen layers in order in the background; layer 1 always runs first."""
     files = body.get("files") or {}
-    chosen = [x for x in body.get("layers", []) if x in ("2", "2b", "4")]
+    chosen = [x for x in body.get("layers", []) if x in ("2", "2b", "3", "4")]
     jid = uuid.uuid4().hex[:10]
     job = {"id": jid, "status": "running", "log": [], "results": {}, "started": time.time(), "chosen": chosen}
     JOBS[jid] = job
@@ -278,7 +313,7 @@ def start(body: dict) -> dict:
             d = _write_files(files)
             for lid in chosen:
                 job["log"].append(f"layer {lid} started")
-                job["results"][lid] = {"2": lambda: _layer2(job, d), "2b": lambda: _layer2b(job, d, body), "4": lambda: _layer4(job, d, body)}[lid]()
+                job["results"][lid] = {"2": lambda: _layer2(job, d), "2b": lambda: _layer2b(job, d, body), "3": lambda: _layer3(job, d), "4": lambda: _layer4(job, d, body)}[lid]()
                 if not job["results"][lid]["ok"]:
                     job["log"].append(f"layer {lid} found problems; later layers were not run")
                     break

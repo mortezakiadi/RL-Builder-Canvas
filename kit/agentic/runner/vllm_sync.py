@@ -17,8 +17,8 @@ from pathlib import Path
 import boto3
 
 BUCKET = os.environ["BUCKET"]
-ADAPTERS = Path("/adapters")
-VLLM = "http://127.0.0.1:8000"
+ADAPTERS = Path(os.environ.get("ADAPTERS_DIR", "/adapters"))
+VLLM = os.environ.get("VLLM_URL", "http://127.0.0.1:8000")
 s3 = boto3.client("s3")
 
 
@@ -71,4 +71,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("0.0.0.0", 8001), Handler).serve_forever()
+    HTTPServer(("0.0.0.0", int(os.environ.get("SYNC_PORT", "8001"))), Handler).serve_forever()

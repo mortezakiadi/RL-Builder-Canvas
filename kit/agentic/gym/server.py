@@ -33,7 +33,7 @@ def _save():
 
 
 _save()
-mcp = FastMCP("incident-gym", host="127.0.0.1", port=8000, stateless_http=True, json_response=True)
+mcp = FastMCP("incident-gym", host="127.0.0.1", port=int(os.environ.get("GYM_PORT", "8000")), stateless_http=True, json_response=True)
 Cause = Literal[tuple(world.CAUSES)]
 
 

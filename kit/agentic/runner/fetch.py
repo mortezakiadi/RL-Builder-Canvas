@@ -13,7 +13,7 @@ import boto3
 
 LOGS = Path(os.environ.get("LOGS_DIR", "/logs"))
 QUEUE_URL = os.environ["QUEUE_URL"]
-INSTRUCTIONS = json.loads(Path("/app/instructions.json").read_text())
+INSTRUCTIONS = json.loads(Path(os.environ.get("INSTRUCTIONS", "/app/instructions.json")).read_text())
 
 sqs = boto3.client("sqs")
 msgs = []

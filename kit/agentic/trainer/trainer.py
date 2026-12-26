@@ -27,7 +27,8 @@ import torch
 from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-C = json.load(open("/cfg/agentic.json"))
+CFG = os.environ.get("CFG_DIR", "/cfg")            # where the ConfigMap is mounted
+C = json.load(open(f"{CFG}/agentic.json"))
 RW = C["reward"]
 BUCKET, QUEUE_URL = os.environ["BUCKET"], os.environ["QUEUE_URL"]
 TRIAL = os.environ.get("RLC_MAX_STEPS", "0") not in ("", "0")
@@ -42,7 +43,7 @@ WAIT_S = int(C.get("wait_seconds", 1200))
 OUT = "runs/agentic"
 s3, sqs = boto3.client("s3"), boto3.client("sqs")
 bedrock = boto3.client("bedrock-runtime") if RW["rules"]["enabled"] else None
-INSTR = json.load(open("/cfg/instructions.json"))
+INSTR = json.load(open(f"{CFG}/instructions.json"))
 TRAIN_TASKS = [t for t, v in INSTR.items() if v["split"] == "train"][: int(C["train_tasks"])]
 EVAL_TASKS = [t for t, v in INSTR.items() if v["split"] == "eval"][: (2 if TRIAL else int(C["held_out_tasks"]))]
 
@@ -55,7 +56,8 @@ EPSILON, ITERATIONS, LOSS_TYPE = float(C.get("epsilon", 0.2)), int(C.get("num_it
 MAX_GRAD_NORM, MAX_TOKENS = float(C.get("max_grad_norm", 1.0)), int(C.get("max_tokens", 512))
 STEP_TRIES = int(C.get("optimizer_step_tries", 0)) or None          # tries per optimizer step; None = all tries of the step
 MASK_TOOL_TOKENS = bool(C.get("mask_tool_tokens", True))
-base = AutoModelForCausalLM.from_pretrained(MODEL, torch_dtype=DTYPE).cuda()
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"   # cpu only for the laptop test (layer 3)
+base = AutoModelForCausalLM.from_pretrained(MODEL, torch_dtype=DTYPE).to(DEVICE)
 if C.get("gradient_checkpointing", True):
     base.gradient_checkpointing_enable()
     base.enable_input_require_grads()
@@ -246,7 +248,7 @@ def grpo_step(results, step):
     def token_logp(ids, spans):
         """Log-probabilities of the tokens in spans (start, end) of ids, computing the output layer only there."""
         h = inner.model(input_ids=ids).last_hidden_state[0]
-        pos = torch.cat([torch.arange(a - 1, b - 1, device="cuda") for a, b in spans])
+        pos = torch.cat([torch.arange(a - 1, b - 1, device=DEVICE) for a, b in spans])
         tgt = torch.cat([ids[0, a:b] for a, b in spans])
         lp = torch.log_softmax(inner.lm_head(h[pos]).float(), -1)
         return lp.gather(1, tgt[:, None]).squeeze(1)
@@ -294,7 +296,7 @@ def grpo_step(results, step):
             opt.zero_grad()
             for k, (ps, adv) in enumerate(part):
                 for q, (seq, sp) in enumerate(ps):
-                    ids = torch.tensor([seq], device="cuda")
+                    ids = torch.tensor([seq], device=DEVICE)
                     logp = token_logp(ids, sp)
                     key = (c0 + k, q)
                     if key not in old:

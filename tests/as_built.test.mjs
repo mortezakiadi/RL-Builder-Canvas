@@ -52,6 +52,12 @@ const WIRING = {
   QUEUE_URL: "the SQS queue setup.sh creates",
   BUCKET: "the S3 bucket setup.sh creates",
   RLC_MAX_STEPS: "set by run.sh for the short trial run before the full run",
+  GYM_PORT: "the gym's port inside the pod (8000); the laptop test (layer 3) picks a free one",
+  INSTRUCTIONS: "where the task instructions sit inside the runner image",
+  ADAPTERS_DIR: "the volume the sync sidecar shares with vLLM",
+  VLLM_URL: "vLLM's address inside the same pod",
+  SYNC_PORT: "the sync sidecar's port (8001)",
+  CFG_DIR: "where the trainer's ConfigMap is mounted (/cfg)",
 };
 const AGENT_RECIPES = Object.entries(composites).filter(([, c]) => c.nodes.some(n => n.type_id === "harbor_runner"));
 test("there are agent recipes to check", () => assert.ok(AGENT_RECIPES.length >= 3, `found ${AGENT_RECIPES.length}`));

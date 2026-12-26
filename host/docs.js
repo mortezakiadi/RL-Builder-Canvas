@@ -70,6 +70,19 @@ table.pagewrap,table.pagewrap>*>tr>td{border:0;padding:0;margin:0;font-size:inhe
 <table class="pagewrap"><thead><tr><td><div class="pad"></div></td></tr></thead><tfoot><tr><td><div class="pad"></div></td></tr></tfoot><tbody><tr><td>
 <h1>${esc(title)}</h1><div class="sub">${sub}</div>${body}</td></tr></tbody></table></body></html>`;
   }
+  // ------------------------------------------------------------------ the data, for the summaries
+  // What data the design uses, how it was made and split, what the agent may and may not see,
+  // and three real rows, each as a small two-column table so long text wraps.
+  function dataHtml(o) {
+    const used = o.dataUsed || []; if (!used.length) return "";
+    const val = (v) => Array.isArray(v) ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(", ") : typeof v === "object" && v ? JSON.stringify(v) : String(v);
+    return `<h3>The data</h3>` + used.map(({ part, sd, rows }) => {
+      const cols = sd.columns || {};
+      const ex = rows.map((r, i) => `<p style="margin:8px 0 2px"><b>Example ${i + 1}</b></p>` + table(["Field", "Value"], Object.entries(r).map(([k, v]) =>
+        [`<b>${esc(k)}</b>${cols[k] ? `<br><span class="dim">${esc(cols[k])}</span>` : ""}`, esc(val(v).slice(0, 700))]))).join("");
+      return `<p><b>${esc(sd.title)}</b>, used by ${esc(part)}. ${esc(sd.what || "")} ${esc(sd.why || "")}</p>${sd.caution ? `<p>${esc(sd.caution)}</p>` : ""}${ex}`;
+    }).join("");
+  }
   // ------------------------------------------------------------------ every part, one by one
   // What a port carries, in plain words, when the port has no label of its own.
   const CARRIES = { prompts: "prompts or tasks", demos: "demonstration examples", pref_pairs: "preference pairs (a better and a worse answer)",
@@ -188,7 +201,7 @@ ${sc && sc.when ? `<h3>When to use it</h3><p>${esc(sc.when)}</p>` : ""}
 ${o.whyRl ? `<h3>Why reinforcement learning, and not a prompt, a program or fine-tuning</h3><ul>${o.whyRl.map(t => `<li>${esc(t)}</li>`).join("")}</ul>${o.examples && o.examples.baselines ? `<p>The measured scores are in the section Worked examples with real data.</p>` : ""}` : ""}
 ${sc && sc.watch ? `<h3>How success is measured</h3><p>${esc(sc.watch)}</p>` : ""}
 ${sc && sc.ablate ? `<h3>How to prove the design choices</h3><p>Run the comparisons below and keep a choice only if it wins: ${esc(sc.ablate)}</p>` : ""}
-${o.examples ? `<h3>Real result</h3><p>${esc(realLine(o.examples))}</p>` : ""}</div>`;
+${o.examples ? `<h3>Real result</h3><p>${esc(realLine(o.examples))}</p>` : ""}${dataHtml(o)}</div>`;
 
     // ---- the stage picture
     const stagePic = stagesSvg(stages.map(s => ({ s, list: inStage(s.id).map(label) })).filter(x => x.list.length));
@@ -451,7 +464,7 @@ ${(x.tries || []).length ? `<h3>Worked examples: real tries, scored by hand</h3>
 <h3>Data and permissions</h3><p>Everything that must outlive a pod is kept in one S3 bucket: the code, the data, the trained weights, the logs and the results. Pods get AWS permissions through EKS Pod Identity: the design's own pods run under the service account rl-trainer, which is linked to one IAM role, and the Pod Identity agent hands the pod temporary credentials for that role. No access key is stored anywhere.${has("hub") ? " A Hugging Face token, when one is needed, is kept in a Kubernetes Secret." : ""} Network rules let only pods of this namespace reach each other, and a quota caps how many GPUs the namespace may ask for.</p>
 ${has("sqs") ? `<h3>How it scales</h3><p>Each agent try is one message on an Amazon SQS queue. KEDA, a cluster add-on, watches the queue and starts one sandbox pod per waiting message, so many tries run side by side and none run when the queue is empty.</p>` : ""}
 <h3>Start, run and stop</h3><p>The deployment kit has three scripts. setup.sh creates the cluster, the bucket, the role and the images. run.sh runs a short trial first, then the full run, and copies the results to your computer. teardown.sh deletes everything except the bucket.${auto === "1" ? " AUTO_TEARDOWN is on, so run.sh calls teardown.sh as soon as the full run ends." : ""}${hours && hours !== "0" ? ` A safety timer in your AWS account runs teardown.sh ${esc(hours)} hours after setup, even when your computer is off.` : ""}</p>
-${(m.warnings || []).length ? `<h3>Read before deploying</h3><ul>${m.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+${dataHtml(o)}${(m.warnings || []).length ? `<h3>Read before deploying</h3><ul>${m.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
     const svc = [...(m.aws || []), ...(m.external || [])];
     const rel = (id) => (nodeById[id] || {}).relation || "";
     const say = (x) => `<b>${esc(x.label)}</b>: ${esc(rel(x.id) || x.sub || "")}`;

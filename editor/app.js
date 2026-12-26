@@ -2509,7 +2509,7 @@
     const ct = comp(node.type_id) || {};
     return ["dataset", "source", "name"].find(k => (ct.params || []).some(p => p.key === k));
   }
-  function seedValue(sd, key) { return key === "name" && sd.kind === "gym" ? sd.id : (sd.hf || sd.repo || sd.id); }
+  function seedValue(sd, key) { return sd.value || (key === "name" && sd.kind === "gym" ? sd.id : (sd.hf || sd.repo || sd.id)); }
   function rankSeeds(node) {
     const present = new Map(); design.nodes.forEach(n => { if (n.id !== node.id) present.set(n.type_id, n); });
     return (catalog.seeds || []).filter(sd => (sd.icons || []).includes(node.type_id) && !(sd.role === "heldout" && TRAINING_DATA.has(node.type_id)))
@@ -2553,6 +2553,7 @@
           <div class="seed-what">${escapeHtml(sd.what || "")}${why ? ` <span class="seed-why">${escapeHtml(why)}</span>` : ""}</div>`;
         const acts = document.createElement("div"); acts.className = "seed-acts";
         const btn = (label, title, fn) => { const b = document.createElement("button"); b.className = "tb"; b.textContent = label; b.title = title; b.onclick = fn; acts.appendChild(b); };
+        if (sd.sample) btn("Show samples", "Read 3 examples, one card each", () => post({ type: "seed_cards", id: sd.id }));
         btn(sd.sample ? `Rows (${sd.sample_rows})` : "About", sd.sample ? "Look at the sample rows and what each column means" : (sd.no_copy_reason || "What this dataset is"), () => post({ type: "seed_view", id: sd.id }));
         if (key && !readonly && !inUse) btn("Use it", `Set ${((comp(node.type_id).params || []).find(p => p.key === key) || {}).label || key} to ${seedValue(sd, key)}`, () => {
           node.params = node.params || {}; node.params[key] = seedValue(sd, key);
@@ -2580,11 +2581,14 @@
     const box = document.createElement("div"); box.className = "data-ex";
     box.innerHTML = `<div class="dx-note">Two rows of ${escapeHtml(pick.title)}${pick.hf === cur ? ", the dataset this part uses" : ", the best fit for this part"}:</div><div class="muted">loading…</div>`;
     body.appendChild(box);
-    const show = (rows) => {
+    let show = (rows) => {
       const clip = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 220 ? t.slice(0, 218) + "…" : t; };
       box.innerHTML = `<div class="dx-note">Two rows of ${escapeHtml(pick.title)}${pick.hf === cur ? ", the dataset this part uses" : ", the best fit for this part"}:</div>`
         + rows.slice(0, 2).map((r, i) => `<div class="dx-sample"><div class="dx-k">row ${i + 1}</div>${Object.entries(r).slice(0, 4).map(([k, v]) => `<div><span class="dx-k">${escapeHtml(k)}</span> <span class="dx-v">${escapeHtml(clip(v))}</span></div>`).join("")}</div>`).join("");
     };
+    const more = document.createElement("button"); more.className = "tb"; more.style = "margin-top:6px"; more.textContent = "Show sample data";
+    more.title = "Read 3 examples in a window, one card each"; more.onclick = () => post({ type: "seed_cards", id: pick.id });
+    const show0 = show; show = (rows) => { show0(rows); box.appendChild(more); };
     if (sampleCache[pick.id]) show(sampleCache[pick.id]);
     else fetch("../seed-data/" + pick.sample).then(r => r.text()).then(t => { sampleCache[pick.id] = t.split("\n").filter(Boolean).slice(0, 2).map(l => JSON.parse(l)); show(sampleCache[pick.id]); }).catch(() => box.remove());
     return true;

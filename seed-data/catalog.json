@@ -1317,6 +1317,60 @@
    ]
   },
   {
+   "id": "incident_tasks",
+   "title": "Incident Investigation tasks (this recipe's own)",
+   "copy": true,
+   "role": "train",
+   "license": "made by this repository",
+   "value": "tasks/ in the gym folder",
+   "revision": "kit",
+   "icons": [
+    "task_set",
+    "gym_environment",
+    "agent_eval"
+   ],
+   "boost": [
+    "gym_environment",
+    "harbor_runner",
+    "agent_harness",
+    "step_reward",
+    "trajectory_reward",
+    "agent_eval"
+   ],
+   "scenarios": [
+    "agentic_incident_rca",
+    "sandboxed_agent_tries",
+    "long_horizon_credit"
+   ],
+   "what": "600 incidents in a pretend online shop of 13 services, each with one planted fault (a bad config push, a memory leak, expired credentials and others). A program in the deploy kit builds them with a fixed random seed, so every run gets the same tasks.",
+   "why": "480 are for training and 120 are held out. Six fault-and-service pairs appear only in the held-out set, so the final test asks about faults in services the agent never saw them in. The Agent Tasks settings choose how many are used; by default the first 64 training incidents and the first 40 held-out ones.",
+   "caution": "The answer columns are for the grader only. The agent sees only the instruction, and it finds the rest through the read-only tools.",
+   "columns": {
+    "incident": "the incident's id",
+    "split": "training or held out (never trained on)",
+    "instruction": "what the agent is told: the alert and the job",
+    "alert_service": "the service whose alert fired; often not the one at fault",
+    "answer_service": "the service at fault (hidden from the agent; the grader's answer key)",
+    "answer_cause": "what is wrong with it (hidden from the agent)",
+    "victims": "services that only suffered from the fault (naming one is a common mistake)"
+   },
+   "kind": "dataset",
+   "rows_total": 600,
+   "sample": "samples/incident_tasks.jsonl",
+   "sample_rows": 60,
+   "sample_taken": "2026-12-25",
+   "trimmed_at": 4000,
+   "columns_seen": [
+    "alert_service",
+    "answer_cause",
+    "answer_service",
+    "incident",
+    "instruction",
+    "split",
+    "victims"
+   ]
+  },
+  {
    "id": "swe_gym",
    "title": "SWE-Gym tasks",
    "hf": "SWE-Gym/SWE-Gym",

@@ -87,6 +87,19 @@ def rows_from_server(s):
     return mixed, total
 
 
+def rows_from_local(s):
+    """Rows of a task set this repository makes itself (the incident recipe's own tasks)."""
+    if s["local"] != "incident_tasks":
+        raise ValueError(f"unknown local set {s['local']}")
+    kit = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "kit", "agentic", "tasks")
+    instr = json.load(open(os.path.join(kit, "instructions.json")))
+    truth = json.load(open(os.path.join(kit, "ground_truth.json")))
+    rows = [{"incident": k, "split": "training" if v["split"] == "train" else "held out", "instruction": v["instruction"],
+             "alert_service": truth[k]["alert_service"], "answer_service": truth[k]["service"], "answer_cause": truth[k]["cause"].replace("_", " "),
+             "victims": truth[k]["victims"]} for k, v in instr.items()]
+    train = [r for r in rows if r["split"] == "training"][:40]; held = [r for r in rows if r["split"] == "held out"][:20]
+    mixed = [x for pair in zip(train[::2], train[1::2], held) for x in pair] + train[60:]
+    return mixed, len(rows)
 def rows_from_file(s):
     url = s["file"].format(rev=s["revision"])
     raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rl-builder-canvas-seed-data"}), timeout=120).read()
@@ -107,7 +120,7 @@ def build(only):
     today = datetime.date.today().isoformat()
     out = []
     for s in SEEDS:
-        d = {k: v for k, v in s.items() if k not in ("file", "trim")}
+        d = {k: v for k, v in s.items() if k not in ("file", "trim", "local")}
         d.setdefault("kind", "dataset")
         if only and s["id"] not in only and s["id"] in old:
             # Keep the rows and Hub facts already fetched; take the text from the list again.
@@ -122,7 +135,7 @@ def build(only):
                 print(f"  note {s['id']}: the Hub is now at {card['sha'][:10]}, the pinned revision is {str(s.get('revision'))[:10]}")
         if s.get("copy"):
             try:
-                rows, total = rows_from_file(s) if s.get("file") else rows_from_server(s)
+                rows, total = rows_from_local(s) if s.get("local") else rows_from_file(s) if s.get("file") else rows_from_server(s)
             except Exception as e:
                 print(f"  FAILED {s['id']}: {e}"); d["sample_error"] = str(e); out.append(d); continue
             n = s.get("trim", 4000)

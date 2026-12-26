@@ -235,6 +235,17 @@ SEEDS = [
          why="The standard pass@1 code score. Run the tests in a sandbox; never on the machine that holds your keys.",
          columns={"prompt": "the function header and docstring", "canonical_solution": "a correct body", "test": "the tests", "entry_point": "the function name"}),
     # ---------------------------------------------------------------- agent tasks and gyms
+    # The incident recipe's own task set: made by the deploy kit's program, not downloaded.
+    dict(id="incident_tasks", title="Incident Investigation tasks (this recipe's own)", local="incident_tasks", copy=True, role="train",
+         license="made by this repository", value="tasks/ in the gym folder", revision="kit",
+         icons=["task_set", "gym_environment", "agent_eval"], boost=["gym_environment", "harbor_runner", "agent_harness", "step_reward", "trajectory_reward", "agent_eval"],
+         scenarios=["agentic_incident_rca", "sandboxed_agent_tries", "long_horizon_credit"],
+         what="600 incidents in a pretend online shop of 13 services, each with one planted fault (a bad config push, a memory leak, expired credentials and others). A program in the deploy kit builds them with a fixed random seed, so every run gets the same tasks.",
+         why="480 are for training and 120 are held out. Six fault-and-service pairs appear only in the held-out set, so the final test asks about faults in services the agent never saw them in. The Agent Tasks settings choose how many are used; by default the first 64 training incidents and the first 40 held-out ones.",
+         caution="The answer columns are for the grader only. The agent sees only the instruction, and it finds the rest through the read-only tools.",
+         columns={"incident": "the incident's id", "split": "training or held out (never trained on)", "instruction": "what the agent is told: the alert and the job",
+                  "alert_service": "the service whose alert fired; often not the one at fault", "answer_service": "the service at fault (hidden from the agent; the grader's answer key)",
+                  "answer_cause": "what is wrong with it (hidden from the agent)", "victims": "services that only suffered from the fault (naming one is a common mistake)"}),
     dict(id="swe_gym", title="SWE-Gym tasks", hf="SWE-Gym/SWE-Gym", config="default", split="train",
          revision="bb94ed9e39bbeb96a7fcbfb533b80f25a7fd59cb", license="MIT", copy=True, role="train",
          icons=["task_set"], boost=["gym_environment", "sandbox_pool", "agent_harness", "harbor_runner", "trajectory_reward"],

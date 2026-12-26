@@ -162,6 +162,7 @@
         break;
       }
       case "request_teach": showLesson(m.type_id); break;
+      case "seed_cards": { const sd = seedById(m.id); if (sd) openSampleCards(sd); break; }
       case "seed_view": { const sd = seedById(m.id); if (sd) openDataViewer({ part: sd.title, path: sd.hf || sd.repo || sd.id, seed: sd }, ""); break; }
       case "seed_ask": { const sd = seedById(m.id); if (sd) askSeed(sd, m.part); break; }
       case "own_view": openDataViewer({ part: "Your data: " + m.path, path: m.path }, ownFolder()); break;
@@ -191,6 +192,22 @@
   }
 
   // ------------------------------------------------------------ modal helpers
+  // A few rows of a dataset, one card each, every field on its own line and wrapped, so nothing
+  // needs scrolling sideways. Column meanings from the dataset's card sit under each field name.
+  async function openSampleCards(sd, n = 3) {
+    let rows = []; try { rows = (await seedSample(sd)).slice(0, n); } catch (e) {}
+    const cols = sd.columns || {};
+    const val = (v) => Array.isArray(v) && v.length && v.every(x => x && typeof x === "object" && "role" in x && "content" in x)
+      ? v.map(x => `<div class="sc-msg"><b>${esc(x.role)}:</b> ${esc(String(x.content))}</div>`).join("")
+      : Array.isArray(v) ? esc(v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(", "))
+      : typeof v === "object" && v ? `<pre class="sc-pre">${esc(JSON.stringify(v, null, 2))}</pre>` : esc(String(v));
+    const card = (r, i) => `<div class="sample-card"><div class="sample-n">Example ${i + 1}</div>${Object.entries(r).map(([k, v]) =>
+      `<div class="sample-f${/hidden/.test(cols[k] || "") ? " hidden-f" : ""}"><div class="sample-k">${esc(k)}${cols[k] ? `<span>${esc(cols[k])}</span>` : ""}</div><div class="sample-v">${val(v)}</div></div>`).join("")}</div>`;
+    modal(`Sample data: ${sd.title}`, `<div class="detail"><p>${esc(sd.what || "")}</p>${sd.why ? `<p>${esc(sd.why)}</p>` : ""}${sd.caution ? `<p class="warnline">${esc(sd.caution)}</p>` : ""}
+      ${rows.length ? rows.map(card).join("") : `<p class="dim">${esc(sd.no_copy_reason || "No sample rows are kept for this dataset.")}</p>`}
+      ${sd.sample ? `<p class="dim">${rows.length} of the ${sd.sample_rows} sample rows kept in this repository. <a href="#" id="sc-all">See all sample rows in a table</a></p>` : ""}</div>`, true);
+    const all = $("sc-all"); if (all) all.onclick = (e) => { e.preventDefault(); closeModal(); openDataViewer({ part: sd.title, path: sd.hf || sd.repo || sd.id, seed: sd }, ""); };
+  }
   function modal(title, html, wide) {
     $("modal-title").textContent = title; $("modal-body").innerHTML = html; $("modal").hidden = false;
     $("modal").classList.toggle("wide", !!wide);
@@ -1020,7 +1037,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=132";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=134";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>
@@ -1330,8 +1347,20 @@
       if (best && best[1] >= 0.8) scenario = best[0]; } catch (e) {}
     const getJson = (f) => fetch("data/" + f).then(r => r.ok ? r.json() : null).catch(() => null);
     const [achAll, dataExamples, examples, whyAll] = await Promise.all([getJson("achieves.json"), getJson("data_examples.json"), getJson("agentic_examples.json"), getJson("why_rl.json")]);
+    // The datasets this design really uses, with three sample rows each, for the documents' summaries.
+    // A part uses a dataset when its dataset, source or name setting equals the dataset's value.
+    const dataUsed = [];
+    for (const n of graph.nodes || []) {
+      const ct = cat.components[n.type_id] || {}, key = ["dataset", "source", "name"].find(k => (ct.params || []).some(p => p.key === k));
+      if (!key) continue;
+      const pdef = ct.params.find(p => p.key === key), cur = String((n.params || {})[key] ?? pdef.default ?? "");
+      const sd = (cat.seeds || []).find(x => (x.icons || []).includes(n.type_id) && [x.value, x.hf, x.id].includes(cur));
+      if (!sd || dataUsed.some(x => x.sd.id === sd.id)) continue;
+      let rows = []; try { rows = (await seedSample(sd)).slice(0, 3); } catch (e) {}
+      dataUsed.push({ part: n.label || ct.display_name, sd, rows });
+    }
     let agenticCfg = null; try { const mm = RLInfra.build(graph, cat, settingsFor(name)); agenticCfg = mm.files["agentic/agentic.json"] ? JSON.parse(mm.files["agentic/agentic.json"]) : null; } catch (e) {}
-    const extra = { agenticCfg, scenario, experiment: scenario ? experiments[scenario.id] : null, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, lessons, path: scenario ? paths.find(x => x.id === scenario.id) || null : null, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
+    const extra = { agenticCfg, scenario, experiment: scenario ? experiments[scenario.id] : null, achieves: scenario && achAll ? achAll[scenario.id] : "", whyRl: scenario && whyAll ? whyAll[scenario.id] : null, dataExamples, dataUsed, lessons, path: scenario ? paths.find(x => x.id === scenario.id) || null : null, examples: (graph.nodes || []).some(x => x.type_id === "harbor_runner") ? examples : null };
     let html;
     if (kind === "physical") {
       if (!infraOn) showInfra(); else drawInfraView();

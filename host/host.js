@@ -342,10 +342,19 @@
       <p><b>Use it when:</b> ${esc(s.when)}</p>${provenance(s)}
       <p><b>Watch these curves:</b> ${esc(s.watch)}</p>
       <p><b>Ablations to run:</b> ${esc(s.ablate)}</p>
-      <p><b>Parts, in build order:</b></p><ol>${steps}</ol>${experimentLogHtml(id)}</div>
+      <p><b>Parts, in build order:</b></p><ol>${steps}</ol>${experiments[id] ? `<p><button id="sc-exp">Open the Experiments view (${experiments[id].rounds.length} ${experiments[id].rounds.length === 1 ? "round" : "rounds"})</button></p>` : ""}${experimentLogHtml(id)}</div>
       <div class="sc-actions">${["demo", "guide", "drop"].map(a => `<button data-act="${a}" class="${a === "demo" ? "primary" : ""}">${{ demo: "▶ Watch demo", guide: "Build step by step", drop: "Drop whole pipeline" }[a]}</button>`).join("")}</div>`, true);
     $("modal-body").querySelectorAll(".sc-actions button").forEach(b => b.onclick = () => runScenario(id, b.dataset.act));
+    { const b = $("sc-exp"); if (b) b.onclick = () => showExperiments(id); }
   }
+  // The Experiments view: every round of a recipe's experiment log side by side (host/experiments_view.js).
+  function showExperiments(id) {
+    const s = scenarios.find(x => x.id === id) || { title: id }, e = experiments[id];
+    modal(`Experiments: ${s.title}`, RLExperiments.html(e, s.title) + `<div class="sc-actions"><button class="primary" id="xp-note">Decision note (print or save as PDF)</button><button id="xp-back">Back to the recipe</button></div>`, true);
+    $("xp-back").onclick = () => showScenarioDetail(id);
+    $("xp-note").onclick = () => { const w = window.open("", "_blank"); if (!w) return alert("Allow pop-ups for this page to open the note."); w.document.write(RLExperiments.note(e, s.title)); w.document.close(); setTimeout(() => w.print(), 400); };
+  }
+  window.RLShowExperiments = showExperiments;
   function showDemoWrapUp(s) {
     const val = RLAssistant.validate(graph, cat);
     const warn = val.issues.filter(i => i.severity === "warning");
@@ -1136,7 +1145,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=145";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=146";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

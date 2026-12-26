@@ -12,7 +12,7 @@ EXPERIMENTS = {
         "metric_note": "Final score: the Sonnet judge (never used in training) plus the 17 code checks, 0 to 1, on 4 answers to each of the 40 test prompts (160 answers), with a 95% range from resampling the 40 prompts. Correct answer rate: share of answers whose marked letter the judge finds correct.",
         "rounds": [
             {
-                "n": 1, "status": "done",
+                "n": 1, "status": "done", "verdict": "win", "short": "Keep the judge in the reward.",
                 "title": "Does the reward need a judge, or are code checks enough?",
                 "hypothesis": "The 17 code checks teach the format but cannot tell whether the marked answer is right, so adding a judge model to the reward raises the final score and the correct answer rate.",
                 "change": "Reward: code checks alone, then code checks plus 4 yes/no questions to the Claude Haiku judge, with the score halved when the judge says the marked answer is wrong.",
@@ -31,7 +31,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL results/runs: trl-grpo-code, trl-grpo-code-s1, trl-grpo-hybrid; results/summary.json.",
             },
             {
-                "n": 2, "status": "done",
+                "n": 2, "status": "done", "verdict": "not a win", "short": "Training made the model follow the letter instruction less.",
                 "title": "Can training spread the correct answer over A to D?",
                 "hypothesis": "The judged model never puts the correct answer at D (0 of 160 answers; A 51%, B 34%, C 14%), so a test-wise learner could guess. Asking for an assigned letter in the prompt and checking it in the reward spreads the answers evenly without lowering the final score.",
                 "change": "Each training prompt is given a correct-answer letter, A to D in equal shares. The prompt asks for it, and a new Answer check scores whether the answer is at that letter.",
@@ -51,7 +51,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL docs/13-experiment-answer-position.md, results/exp2_summary.json, results/runs/exp2-*. Five EKS runs on 2026-12-25.",
             },
             {
-                "n": 3, "status": "done",
+                "n": 3, "status": "done", "verdict": "win", "short": "A program fixes the answer position; no training needed.",
                 "title": "Does a program that reorders the options fix the position without hurting quality?",
                 "hypothesis": "Moving the correct option to an assigned letter after generation, and relabelling the Answer and Feedback to match, puts nearly every answer at the asked letter and leaves the final score unchanged.",
                 "change": "A post-processing step on the control's answers (seed 1); no training. Items a swap could break are left alone: no single answer letter, a letter on two lines, or text naming an option by its letter.",
@@ -68,7 +68,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL tools/reorder_options.py, docs/13-experiment-answer-position.md (Round 3), results/exp3_summary.json.",
             },
             {
-                "n": 4, "status": "done",
+                "n": 4, "status": "done", "verdict": "bar missed", "short": "Rewrite the judge question before training.",
                 "title": "Why are the distractors almost never accepted?",
                 "hypothesis": "The judge's distractor question passes in only 2.5% of the judged model's answers. Either the question is too strict to be useful as a reward, or the model cannot write plausible wrong options; a second labeller on 40 answers tells which, before any training.",
                 "change": "No training. Claude Fable, given the full AWS documentation page through the AWS Documentation MCP server, judges each wrong option of 40 answers on both halves of the question: wrong by the facts, and believable. (Planned as a person's labels; at the owner's choice a stronger model labelled instead.)",
@@ -85,7 +85,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL docs/14-experiment-distractor-judge.md, labeling/round4_fable.json, labeling/round4_judge.json.",
             },
             {
-                "n": 5, "status": "done",
+                "n": 5, "status": "done", "verdict": "bar missed", "short": "The 'wrong' half works; rework 'believable'.",
                 "title": "Does splitting the distractor question make the judge agree with Fable?",
                 "hypothesis": "Round 4's single question mixed two faults. Asked separately for each wrong option (is it wrong? is it believable?), the Sonnet judge should agree with Fable's round 4 labels.",
                 "change": "No training. The judge asks two questions per wrong option and the step gets two checks, one per question. A new code check fails a wrong option that gives the answer's amount in other units, such as '1 day' for '24 hours'.",
@@ -102,7 +102,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL docs/15-experiment-split-judge.md, tools/round5.py, labeling/round5_judge.json, results/exp5_summary.json.",
             },
             {
-                "n": 6, "status": "done",
+                "n": 6, "status": "done", "verdict": "bar missed", "short": "Use only the 'wrong' half in the reward.",
                 "title": "Can rewording the believable question reach the bar?",
                 "hypothesis": "Sonnet was stricter than Fable on 'believable'. A question that answers yes by default and accepts another AWS service or a near-miss number from the same topic should close the gap.",
                 "change": "No training. Only the believable question is rewritten. The judge is run twice on the same 40 answers to see its agreement with itself.",
@@ -120,7 +120,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL docs/16-experiment-believable-question.md, labeling/round6a_judge.json, labeling/round6b_judge.json.",
             },
             {
-                "n": 7, "status": "done",
+                "n": 7, "status": "done", "verdict": "not a win", "short": "Stop GPU runs on this reward change.",
                 "title": "Does training on the per-option wrong check cut items with a second correct option?",
                 "hypothesis": "GRPO with the new reward (the judge asks whether each wrong option is really wrong, plus the same-amount code check) writes fewer items with two right answers than GRPO with the old single question.",
                 "change": "Two GRPO runs (seeds 0 and 1) with the new reward; everything else as in round 2's control runs.",
@@ -139,7 +139,7 @@ EXPERIMENTS = {
                 "evidence": "Post-Training-with-RL docs/17-experiment-train-wrong-check.md, results/exp7_summary.json, labeling/round7_fable_ctrl.json, labeling/round7_fable_new.json.",
             },
             {
-                "n": 8, "status": "done",
+                "n": 8, "status": "done", "verdict": "not a win", "short": "Stop work on this fault; keep the step for correct answers.",
                 "title": "Does keeping the first checked answer cut items with a second correct option?",
                 "hypothesis": "Without training: of a prompt's 4 saved answers, keep the first that the Haiku judge and the same-amount check pass. That should cut second correct options, the way the reorder program fixed the answer position in round 3.",
                 "change": "A program after generation; no GPU. Answers from round 2's two control runs.",
@@ -156,6 +156,23 @@ EXPERIMENTS = {
                 "interpretation": "Haiku, which chooses, and Sonnet, which grades, give the same verdict on 73% of answers. A check that noisy cannot drive selection or training, which also explains round 7.",
                 "decision": "Stop work on this fault after two attempts. The check needs a judge that agrees with the final judge first. Keep choosing the checked answer as a candidate step for correct answers.",
                 "evidence": "Post-Training-with-RL docs/18-experiment-pick-checked-answer.md, results/exp8_summary.json, labeling/round8_fable_kept.json.",
+            },
+        ],
+    },
+    "tc_review_decisions": {
+        "question": "Which method learns best from reviewers' accept / reject decisions: KTO, DPO or SFT?",
+        "metric_note": "Every method trains from the same 800 decisions and is scored by the same final judge on the same 40 held-out prompts, 4 answers each.",
+        "rounds": [
+            {
+                "n": 1, "status": "planned", "verdict": "planned", "short": "Run KTO, DPO and SFT, two seeds each.",
+                "title": "KTO vs DPO vs SFT on the same decisions",
+                "hypothesis": "KTO uses every decision, DPO only the 52 prompts that got both a yes and a no, and SFT only the 82 accepted answers, so KTO should score best unless the rejections teach little.",
+                "change": "The training method: KTO on 800 decisions, DPO on 168 pairs, SFT on 82 accepted answers; everything else the same.",
+                "control": "The untrained model (final score 0.360 on the same test).",
+                "metric": "Final score with its 95% range, correct answers, the final judge's accept share and answer length, per method and seed.",
+                "win_if": "Set before the runs: a method is recommended only if it is at least 0.03 above every other method on both seeds and its 95% ranges clear the next best; otherwise the cheapest within 0.03 of the best (SFT, then KTO, then DPO).",
+                "runs": [{"label": "Untrained model (control)", "final": 0.360, "ci": [0.332, 0.386], "correct": 0.359}],
+                "evidence": "Post-Training-with-RL docs/19-experiment-review-decisions.md, tools/run_exp9.sh, results/reviewdata/summary.json.",
             },
         ],
     },

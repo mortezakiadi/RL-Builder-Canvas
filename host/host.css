@@ -282,3 +282,9 @@ main { display: flex; }
 .tl.skip { background: rgba(148,163,184,.2); color: #cbd5e1; } .tl.run { background: rgba(251,191,36,.2); color: #fbbf24; } .tl-probs { font-size: 12px; margin: 4px 0 0 24px; color: #fca5a5; }
 
 .drift-row { display: block; margin: 4px 0; font-size: 13px; }
+
+.xview .lead { margin-bottom: 8px; } .xround { border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+.xhead { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; } .xv { border: 1px solid; border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: 600; }
+.xgrid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; } .xchart { width: 100%; height: auto; } .xcap { font-size: 11px; color: #94a3b8; margin-bottom: 6px; }
+.xt { border-collapse: collapse; width: 100%; font-size: 12px; } .xt td, .xt th { border-bottom: 1px solid #1e293b; padding: 3px 6px; text-align: left; } .xt .xctl td { color: #94a3b8; }
+.xsum td:first-child { width: 48px; }

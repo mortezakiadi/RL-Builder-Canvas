@@ -173,7 +173,7 @@
     else if (m.command === "highlight") showHighlight(m.payload);
     else if (m.command === "clear_highlight") { highlight = null; render(); updateHighlightLabel(); }
     else if (m.command === "clear") loadDocument({ design_id: "local", name: "Untitled", nodes: [], edges: [] });
-    else if (m.command === "request_graph") post({ type: "graph", graph: serialize(), reason: m.payload || "" });
+    else if (m.command === "request_graph") post({ type: "graph", graph: serialize(), reason: m.payload || "", selected: [...selectedNodes] });
   });
 
   // ---- boot ----

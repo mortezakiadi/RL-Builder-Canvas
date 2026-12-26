@@ -5220,7 +5220,13 @@
      "seq_reward"
     ],
     "hint": "",
-    "src": "verl"
+    "src": "verl",
+    "explain": {
+     "*": "Which number must differ between a prompt's answers for the prompt to be kept. If every answer to a prompt has the same value, the group teaches nothing and is dropped.",
+     "acc": "Whether each answer was right (1) or wrong (0), as the reward function reports it. A prompt is dropped when all its answers were right or all were wrong. This is DAPO's choice.",
+     "score": "The reward function's own score for each answer, as it reports it. Use it when the score has more steps than right or wrong, such as partial credit.",
+     "seq_reward": "The answer's whole reward, added up over its tokens, before any KL penalty. Use it when the reward function reports no acc or score of its own."
+    }
    },
    {
     "key": "max_num_gen_batches",
@@ -5230,7 +5236,10 @@
     "hint": "",
     "src": "verl",
     "min": 0,
-    "max": 1000
+    "max": 1000,
+    "explain": {
+     "*": "When too many prompts are dropped, the trainer samples another batch to fill the gap. After this many batches in one step it stops the run with an error asking you to check your data, because almost every prompt is too easy or too hard. 0 means it keeps sampling with no limit."
+    }
    }
   ],
   "glyph": "funnel",

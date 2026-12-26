@@ -33,6 +33,12 @@
     const boxes = Object.entries(cat.containers || {}).filter(([, v]) => v.rl && Object.keys(v.port_slots || {}).length);
     lines.push("\n### Trainer boxes (what one training job holds; open with ▸)");
     boxes.forEach(([id, v]) => lines.push(`- ${id}: ` + v.children.map(ch => `${ch.ref}=${ch.type_id}(${ch.role}${ch.allowed.length > 1 ? `; may swap to ${ch.allowed.filter(a => a !== ch.type_id).join("|")}` : ""}${ch.active_when ? `; only when ${ch.active_when.param}${ch.active_when.op}${ch.active_when.value}` : ""})`).join(", ")));
+    // The pieces that live only inside boxes, with every setting the Properties panel shows for them.
+    const inner = Object.values(cat.components).filter(c => c.internal && (c.params || []).length);
+    if (inner.length) {
+      lines.push("\n### Pieces inside boxes and their settings (shown in Properties when the part is selected)");
+      inner.forEach(c => lines.push(`- ${c.id} "${c.display_name}": ${c.description} | settings: ` + c.params.map(p => `"${p.label || p.key}" (key ${p.key}, default ${JSON.stringify(p.default)}${p.options ? `, options ${p.options.map(o => JSON.stringify(o)).join("/")}` : ""}${p.hint ? `; ${p.hint}` : ""}${p.explain ? `; meaning: ${Object.entries(p.explain).map(([k, v]) => `${k}: ${v}`).join(" ")}` : ""})`).join("; ")));
+    }
     lines.push("\n### Scenarios (build: {scenario: id})");
     scenarios.forEach(s => lines.push(`- ${s.id}: ${s.title}. ${s.when}`));
     lines.push("\n### Concepts with a prepared answer and build (build: {concept: id})");
@@ -55,10 +61,13 @@
         const sl = A.boxSlots(graph, cat, n);
         // The labels the person sees in the open box, with the slot name for links and actions.
         const title = ((cat.containers || {})[n.type_id] || {}).title || "box";
-        if (sl.length) line += ` box ${n.container.expanded ? "open" : "closed"}, titled "${title}", shows: ${sl.map(s => `"${(cat.components[s.type_id] || {}).display_name || s.type_id}" (slot ${s.ref}${s.active ? "" : ", off"})`).join(", ")}`;
+        const setOf = (s) => { const ps = (cat.components[s.type_id] || {}).params || []; return ps.length ? `, settings: ${ps.map(p => `"${p.label || p.key}"=${JSON.stringify((s.params || {})[p.key] !== undefined ? s.params[p.key] : p.default)}`).join(", ")}` : ""; };
+        if (sl.length) line += ` box ${n.container.expanded ? "open" : "closed"}, titled "${title}", shows: ${sl.map(s => `"${(cat.components[s.type_id] || {}).display_name || s.type_id}" (slot ${s.ref}${s.active ? "" : ", off"}${setOf(s)})`).join(", ")}`;
       }
       out.push(line);
     });
+    const sel = (graph.selected || []).map(id => nodes.find(n => n.id === id)).filter(Boolean);
+    if (sel.length) out.push(`The Properties panel on the right now shows: ${sel.map(n => `${n.id} "${name(n)}"`).join(", ")}, with its settings and, for a part with a box, every piece in the box with its settings as listed above.`);
     out.push("Connections:");
     edges.forEach(e => {
       const s = nodes.find(n => n.id === e.source.node), t = nodes.find(n => n.id === e.target.node);

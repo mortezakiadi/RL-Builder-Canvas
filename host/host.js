@@ -202,7 +202,7 @@
       : Array.isArray(v) ? esc(v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(", "))
       : typeof v === "object" && v ? `<pre class="sc-pre">${esc(JSON.stringify(v, null, 2))}</pre>` : esc(String(v));
     const card = (r, i) => `<div class="sample-card"><div class="sample-n">Example ${i + 1}</div>${Object.entries(r).map(([k, v]) =>
-      `<div class="sample-f${/hidden/.test(cols[k] || "") ? " hidden-f" : ""}"><div class="sample-k">${esc(k)}${cols[k] ? `<span>${esc(cols[k])}</span>` : ""}</div><div class="sample-v">${val(v)}</div></div>`).join("")}</div>`;
+      `<div class="sample-f${/hidden/.test(cols[k] || "") ? " hidden-f" : ""}"><div class="sample-k">${esc(k)}</div>${cols[k] ? `<div class="sample-d">${esc(cols[k])}</div>` : ""}<div class="sample-v">${val(v)}</div></div>`).join("")}</div>`;
     modal(`Sample data: ${sd.title}`, `<div class="detail"><p>${esc(sd.what || "")}</p>${sd.why ? `<p>${esc(sd.why)}</p>` : ""}${sd.caution ? `<p class="warnline">${esc(sd.caution)}</p>` : ""}
       ${rows.length ? rows.map(card).join("") : `<p class="dim">${esc(sd.no_copy_reason || "No sample rows are kept for this dataset.")}</p>`}
       ${sd.sample ? `<p class="dim">${rows.length} of the ${sd.sample_rows} sample rows kept in this repository. <a href="#" id="sc-all">See all sample rows in a table</a></p>` : ""}</div>`, true);
@@ -1037,7 +1037,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=134";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=135";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

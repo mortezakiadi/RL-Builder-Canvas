@@ -2934,6 +2934,18 @@
     }
    },
    {
+    "ref": "lora",
+    "type_id": "lora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    }
+   },
+   {
     "ref": "tasks",
     "type_id": "task_set",
     "dx": 0,
@@ -2944,7 +2956,7 @@
     "ref": "gym",
     "type_id": "gym_environment",
     "dx": 230,
-    "dy": 0,
+    "dy": 92,
     "params": {}
    },
    {
@@ -3007,7 +3019,29 @@
      "learning_rate": 2e-05,
      "epochs": 1,
      "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
      "max_completion_length": 512
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
     }
    },
    {
@@ -3036,6 +3070,12 @@
    }
   ],
   "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "lora",
+    "to_port": "in_model"
+   },
    {
     "from": "tasks",
     "from_port": "out_tasks",
@@ -3097,7 +3137,7 @@
     "to_port": "in_trajectories"
    },
    {
-    "from": "base",
+    "from": "lora",
     "from_port": "out_model",
     "to": "grpo",
     "to_port": "in_model"
@@ -3159,6 +3199,18 @@
     "params": {}
    },
    {
+    "ref": "lora",
+    "type_id": "lora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    }
+   },
+   {
     "ref": "tasks",
     "type_id": "task_set",
     "dx": 0,
@@ -3169,7 +3221,7 @@
     "ref": "gym",
     "type_id": "gym_environment",
     "dx": 230,
-    "dy": 0,
+    "dy": 92,
     "params": {}
    },
    {
@@ -3210,7 +3262,31 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 2e-05
+     "learning_rate": 2e-05,
+     "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
+     "max_completion_length": 512
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
     }
    },
    {
@@ -3239,6 +3315,12 @@
    }
   ],
   "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "lora",
+    "to_port": "in_model"
+   },
    {
     "from": "tasks",
     "from_port": "out_tasks",
@@ -3276,7 +3358,7 @@
     "to_port": "in_trajectories"
    },
    {
-    "from": "base",
+    "from": "lora",
     "from_port": "out_model",
     "to": "grpo",
     "to_port": "in_model"
@@ -3514,6 +3596,18 @@
     "params": {}
    },
    {
+    "ref": "lora",
+    "type_id": "lora_adapter",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    }
+   },
+   {
     "ref": "tasks",
     "type_id": "task_set",
     "dx": 0,
@@ -3524,7 +3618,7 @@
     "ref": "gym",
     "type_id": "gym_environment",
     "dx": 230,
-    "dy": 0,
+    "dy": 92,
     "params": {}
    },
    {
@@ -3556,7 +3650,7 @@
     "dx": 920,
     "dy": 0,
     "params": {
-     "how": "process reward model"
+     "how": "rules in code"
     }
    },
    {
@@ -3584,7 +3678,31 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 2e-05
+     "learning_rate": 2e-05,
+     "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
+     "max_completion_length": 512
+    },
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
     }
    },
    {
@@ -3613,6 +3731,12 @@
    }
   ],
   "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "lora",
+    "to_port": "in_model"
+   },
    {
     "from": "tasks",
     "from_port": "out_tasks",
@@ -3668,7 +3792,7 @@
     "to_port": "in_trajectories"
    },
    {
-    "from": "base",
+    "from": "lora",
     "from_port": "out_model",
     "to": "grpo",
     "to_port": "in_model"

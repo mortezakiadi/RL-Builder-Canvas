@@ -1581,6 +1581,7 @@
       const node = createNode(n.type_id, x + (n.dx || 0), y + (n.dy || 0), { ...(n.params ? { params: { ...n.params } } : {}), ...(n.slots ? { slots: n.slots } : {}) });
       if (!node) { created.forEach(c => { design.nodes = design.nodes.filter(z => z.id !== c.id); }); toast("Composite could not be added", "error"); return; }
       refMap[n.ref] = node.id; created.push(node);
+      rememberSaved(node, spec.display_name);
     }
     (spec.edges || []).forEach(e => {
       addEdge(refMap[e.from], e.from_port, refMap[e.to], e.to_port, true);
@@ -1594,6 +1595,18 @@
       post({ type: "pattern_dropped", pattern: cid, scenario: spec.scenario });
     }
   }
+  // The values a recipe or pattern was saved with: Properties shows them as the default, and marks the
+  // saved option "(default)". Any other value a person picks is what the generated scripts use.
+  function rememberSaved(node, from) {
+    const defs = {}; ((comp(node.type_id) || {}).params || []).forEach(p => { defs[p.key] = p.default; });
+    const slots = {};
+    if (node.container && node.container.rl) Object.entries(node.container.slots || {}).forEach(([ref, tid]) => {
+      slots[ref] = { type_id: tid, params: { ...slotDefaults(tid), ...((node.container.params || {})[ref] || {}) } }; });
+    node.saved = { from, params: { ...defs, ...(node.params || {}) }, slots };
+  }
+  function savedValue(node, key, p) { const s = node && node.saved; return s && s.params && key in s.params ? s.params[key] : p.default; }
+  function savedSlotValue(node, ref, tid, p) { const s = node && node.saved && node.saved.slots && node.saved.slots[ref];
+    return s && s.type_id === tid && p.key in s.params ? s.params[p.key] : p.default; }
   function slotDefaults(typeId, extra) {
     const p = {}; ((comp(typeId) || {}).params || []).forEach(x => { p[x.key] = x.default; });
     return { ...p, ...(extra || {}) };
@@ -2256,7 +2269,8 @@
       ((sct && sct.params) || []).filter(p => !r.show || r.show.includes(p.key)).forEach(p => {
         const f = document.createElement("label"); f.className = "slot-param"; f.textContent = p.label + " ";
         let inp;
-        if (p.type === "select") { inp = document.createElement("select"); p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o; inp.appendChild(op); }); }
+        const sdv = savedSlotValue(node, r.ref, r.tid, p);
+        if (p.type === "select") { inp = document.createElement("select"); p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o + (o === sdv ? " (default)" : ""); inp.appendChild(op); }); }
         else if (p.type === "bool") { inp = document.createElement("input"); inp.type = "checkbox"; }
         else { inp = document.createElement("input"); inp.type = p.type === "text" ? "text" : "number"; inp.step = "any"; }
         const cur = r.params[p.key] ?? p.default;
@@ -2267,6 +2281,7 @@
           node.container.params[r.ref] = { ...(node.container.params[r.ref] || {}), [p.key]: v }; emitChange();
         };
         f.appendChild(inp);
+        if (p.type !== "select") { const d = document.createElement("span"); d.className = "muted"; d.style = "font-size:10px;margin-left:4px"; d.textContent = `default ${sdv}`; f.appendChild(d); }
         if (p.src === "trl" || p.src === "verl") { const s = document.createElement("span"); s.className = "src trl"; s.textContent = p.src === "trl" ? "TRL" : "veRL"; f.appendChild(s); }
         card.appendChild(f);
       });
@@ -2287,7 +2302,8 @@
       let input;
       if (p.type === "select") {
         input = document.createElement("select");
-        p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o; input.appendChild(op); });
+        const dv = savedValue(node, p.key, p);
+        p.options.forEach(o => { const op = document.createElement("option"); op.value = o; op.textContent = o + (o === dv ? " (default)" : ""); input.appendChild(op); });
         input.value = node.params[p.key];
       } else if (p.type === "bool") {
         input = document.createElement("input"); input.type = "checkbox"; input.checked = !!node.params[p.key];
@@ -2305,7 +2321,10 @@
         : '<span class="src typ" title="A common starting point, not a library default">typical</span>';
       const fmt = (x) => (typeof x === "number" && x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential() : String(x);
       const range = p.rec ? ` usual ${fmt(p.rec[0])}–${fmt(p.rec[1])}` : "";
-      meta.innerHTML = `${src}<span class="muted">default ${escapeHtml(fmt(p.default))}${range}</span>`;
+      const dv = savedValue(node, p.key, p), fromRecipe = node.saved && JSON.stringify(dv) !== JSON.stringify(p.default);
+      meta.innerHTML = fromRecipe
+        ? `<span class="src rec" title="The value ${escapeHtml(node.saved.from)} was saved with; the ${p.src === "trl" ? "TRL" : "usual"} default is ${escapeHtml(fmt(p.default))}">recipe</span><span class="muted">default ${escapeHtml(fmt(dv))}${range}</span>`
+        : `${src}<span class="muted">default ${escapeHtml(fmt(p.default))}${range}</span>`;
       const hint = document.createElement("div"); hint.className = "param-hint"; hint.textContent = p.hint || "";
       // What the chosen option does, with its formula, updated as the choice changes.
       const expl = document.createElement("div"); expl.className = "param-explain";
@@ -3162,6 +3181,7 @@
       const idx = Object.keys(guide.refs).length;
       const node = createNode(step.type_id, guide.col, 60 + idx * (NODE_H + 46), { ...(step.params ? { params: { ...step.params } } : {}), ...(step.slots ? { slots: step.slots } : {}) });
       if (!node) { toast("Could not add component.", "error"); return; }
+      rememberSaved(node, guide.title || "the recipe");
       if (step.ref) guide.refs[step.ref] = node.id;
       (step.connect_from || []).forEach(item => {
         const ref = typeof item === "string" ? item : item.ref;

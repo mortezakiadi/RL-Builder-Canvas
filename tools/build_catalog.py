@@ -520,6 +520,14 @@ def main():
                               "This closes the loop: the next round samples from the model this round trained."})
 
         absorb_into_boxes(sc, ref_type, edges, steps_out, by_id, allow)
+        # Settings a recipe saves for the pieces inside a trainer's box ("box": {ref: {slot: {type_id, params}}}).
+        for ref, sl in (sc.get("box") or {}).items():
+            merged = sc.setdefault("_slots", {}).setdefault(ref, {})
+            for slot, v in sl.items():
+                merged[slot] = {"type_id": v["type_id"], "params": {**(merged.get(slot, {}).get("params") or {}), **(v.get("params") or {})}}
+            for st in steps_out:
+                if st.get("action") == "add" and st.get("ref") == ref:
+                    st["slots"] = merged
 
         # layout: column = longest path depth, rows stacked per column
         depth = {}

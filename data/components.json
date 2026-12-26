@@ -2004,14 +2004,47 @@
    },
    {
     "key": "gpu_memory_utilization",
-    "label": "GPU memory share for vLLM (colocate)",
+    "label": "GPU memory share for vLLM",
     "type": "number",
     "default": 0.3,
     "hint": "",
     "src": "trl",
     "min": 0.05,
     "max": 0.95,
+    "rec": "colocate: the share of the training GPUs vLLM may use. server: the share of the vLLM server's own GPU.",
     "trl": "vllm_gpu_memory_utilization"
+   },
+   {
+    "key": "max_model_len",
+    "label": "Context length (tokens)",
+    "type": "int",
+    "default": 16384,
+    "hint": "",
+    "src": "trl",
+    "min": 512,
+    "max": 1048576,
+    "trl": "vllm_max_model_length",
+    "explain": {
+     "*": "The longest conversation vLLM accepts: prompt plus every turn so far. A try whose transcript grows past it stops with a model error."
+    }
+   },
+   {
+    "key": "dtype",
+    "label": "Generation dtype",
+    "type": "select",
+    "default": "auto",
+    "options": [
+     "auto",
+     "bfloat16",
+     "float16"
+    ],
+    "hint": "",
+    "src": "typical",
+    "explain": {
+     "auto": "vLLM uses the model's own dtype.",
+     "bfloat16": "The same number format the trainer uses, so the log-probabilities of a try match the trainer's more closely.",
+     "float16": "Half precision; slightly different log-probabilities from a bfloat16 trainer."
+    }
    },
    {
     "key": "n",
@@ -2729,7 +2762,28 @@
      0.1,
      0.3
     ],
-    "trl": "epsilon"
+    "trl": "epsilon",
+    "explain": {
+     "*": "How far one update may move an answer's probability: the new/old ratio is cut at 1 - epsilon and 1 + epsilon. It only matters when the same tries are trained on more than once (Updates per batch above 1)."
+    }
+   },
+   {
+    "key": "num_iterations",
+    "label": "Updates per batch",
+    "type": "int",
+    "default": 1,
+    "hint": "",
+    "src": "trl",
+    "min": 1,
+    "max": 16,
+    "rec": [
+     1,
+     4
+    ],
+    "trl": "num_iterations",
+    "explain": {
+     "*": "How many gradient updates are made on the same batch of tries before new tries are sampled. 1 is TRL's default; above 1, the clip epsilon keeps each update small."
+    }
    },
    {
     "key": "loss_type",
@@ -2745,7 +2799,14 @@
     ],
     "hint": "grpo has a length bias; dapo is TRL's default.",
     "src": "trl",
-    "trl": "loss_type"
+    "trl": "loss_type",
+    "explain": {
+     "dapo": "Every trained token in the batch counts the same: the loss is summed over all tokens and divided by their number.",
+     "bnpo": "The same as dapo here: an average over every trained token in the batch.",
+     "grpo": "Each answer's tokens are averaged first, then the answers are averaged, so a short answer's tokens weigh more than a long one's.",
+     "dr_grpo": "Summed over all tokens and divided by a fixed number (answers x the longest allowed answer), so length never changes the weight of a token.",
+     "cispo": "Clips the importance weight instead of the update and keeps every token's gradient."
+    }
    },
    {
     "key": "scale_rewards",
@@ -2832,6 +2893,24 @@
     "hint": "Recomputes activations in the backward pass: slower, but a full fine-tune fits next to vLLM on one GPU.",
     "src": "typical",
     "trl": "gradient_checkpointing"
+   },
+   {
+    "key": "max_grad_norm",
+    "label": "Gradient clip (max norm)",
+    "type": "number",
+    "default": 1.0,
+    "hint": "",
+    "src": "trl",
+    "min": 0,
+    "max": 100,
+    "rec": [
+     0.5,
+     1.0
+    ],
+    "trl": "max_grad_norm",
+    "explain": {
+     "*": "Before each update the gradient is scaled down if its size is above this number, so one unusual batch cannot make a huge step. 1.0 is TRL's default; 0 turns it off."
+    }
    }
   ],
   "glyph": "loop",
@@ -5500,7 +5579,11 @@
     "type": "bool",
     "default": true,
     "hint": "Tool results are inputs, not the model's choices, so their tokens get loss mask 0 (veRL's response mask).",
-    "src": "veRL"
+    "src": "veRL",
+    "explain": {
+     "true": "Only the tokens the model wrote are trained on; tool results and the chat template's tokens get loss mask 0.",
+     "false": "Everything from the model's first reply to the end of the try is trained on, tool results included, so the model also learns to predict what the tools return."
+    }
    },
    {
     "key": "context",
@@ -5513,7 +5596,12 @@
      "summarise old turns"
     ],
     "hint": "",
-    "src": "typical"
+    "src": "typical",
+    "explain": {
+     "keep all turns": "Every message stays in the conversation the model sees, until the try ends.",
+     "drop oldest tool results": "Only the last 4 tool results are kept word for word; older ones are replaced with a one-line note that they were dropped.",
+     "summarise old turns": "Older turns are replaced with a short summary written by the same model. Not in the deploy kit yet: Validate says so."
+    }
    }
   ],
   "glyph": "loop"

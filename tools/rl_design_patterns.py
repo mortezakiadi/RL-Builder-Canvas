@@ -15,7 +15,7 @@ D08 = {"num": "08", "title": "Long-horizon reasoning", "url": DESIGNS + "#design
 step = rs.step
 
 rs.SCENARIOS.append({
-    "id": "sandboxed_agent_tries", "kind": "pattern", "designs": [D01],
+    "id": "sandboxed_agent_tries", "box": {"grpo": {"rollout": {"type_id": "rollout_engine", "params": {"engine": "vLLM", "vllm_mode": "server", "gpu_memory_utilization": 0.85, "max_model_len": 16384, "dtype": "float16", "n": 8, "temperature": 1.0, "top_p": 1.0, "max_new_tokens": 512}}}}, "kind": "pattern", "designs": [D01],
     "title": "Sandboxed agent tries: one isolated sandbox per try",
     "family": "grpo", "policy": "online", "signal": "the gym's grader", "cost": 3, "no_extras": True,
     "keywords": ["sandbox", "sandboxing", "isolation", "nitro", "agent", "gym", "untrusted code", "design 01"],
@@ -24,13 +24,14 @@ rs.SCENARIOS.append({
     "ablate": "Plain containers vs one Nitro Sandbox per try (start time and cost); warm sandboxes vs created on demand.",
     "steps": [
         step("base", "base_model", instruction="Add the model inside the agent.", why="RL changes only its weights."),
+        step("lora", "lora_adapter", ["base"], {"r": 16, "alpha": 32, "dropout": 0.0, "target_modules": "all-linear"}, "Add a LoRA adapter.", "Only small low-rank matrices are trained (rank 16, alpha 32, on every linear layer), so a 7B model trains on one GPU next to nothing else."),
         step("tasks", "task_set", instruction="Add the tasks.", why="Training tasks and held-out tasks."),
         step("gym", "gym_environment", ["tasks"], instruction="Add the gym and connect the tasks.", why="The world, its tools and the grader. The grader runs after the try and is out of the agent's reach."),
         step("agent", "agent_harness", ["gym"], instruction="Add the agent harness.", why="The loop between the model and the gym's tools."),
         step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="One fresh sandbox per try, started from a queue and deleted afterwards. On EKS Auto Mode each try gets its own Nitro Sandbox, a small virtual machine."),
         step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner.", why="Starts the sandbox, lets the agent work, runs the grader and saves the try."),
         step("traj", "trajectory_reward", ["gym", "runner"], {"aggregate": "outcome only"}, "Turn each try into one score.", "Here only the grader's outcome counts."),
-        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5}, "Add the GRPO Trainer.", "The tries of the same task form each group."),
+        step("grpo", "grpo_trainer", ["lora", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5, "temperature": 1.0, "per_device_train_batch_size": 32, "gradient_accumulation_steps": 1, "max_grad_norm": 1.0, "num_iterations": 1, "loss_type": "dapo", "scale_rewards": "group", "max_completion_length": 512}, "Add the GRPO Trainer.", "The tries of the same task form each group."),
         step("verl", "fw_verl", instruction="Run it with veRL.", why=""),
         step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one GPU for the trainer.", "The model server the agents call gets its own GPU machine."),
         step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on held-out tasks.", why=""),
@@ -64,7 +65,7 @@ rs.SCENARIOS.append({
 })
 
 rs.SCENARIOS.append({
-    "id": "long_horizon_credit", "kind": "pattern", "designs": [D08, D01],
+    "id": "long_horizon_credit", "box": {"grpo": {"rollout": {"type_id": "rollout_engine", "params": {"engine": "vLLM", "vllm_mode": "server", "gpu_memory_utilization": 0.85, "max_model_len": 16384, "dtype": "float16", "n": 8, "temperature": 1.0, "top_p": 1.0, "max_new_tokens": 512}}}}, "kind": "pattern", "designs": [D08, D01],
     "title": "Long-horizon agent: credit for each turn, not only the end",
     "family": "grpo", "policy": "online", "signal": "end-of-task grader + per-turn scores", "cost": 4, "no_extras": True,
     "keywords": ["long horizon", "credit assignment", "process reward", "per-turn", "multi-turn", "trajectory", "agent", "design 08"],
@@ -73,15 +74,16 @@ rs.SCENARIOS.append({
     "ablate": "Outcome only vs outcome plus per-turn scores; a discounted sum vs a plain sum over turns; with and without the bonus only counting when the task succeeded.",
     "steps": [
         step("base", "base_model", instruction="Add the model inside the agent.", why=""),
+        step("lora", "lora_adapter", ["base"], {"r": 16, "alpha": 32, "dropout": 0.0, "target_modules": "all-linear"}, "Add a LoRA adapter.", "Only small low-rank matrices are trained (rank 16, alpha 32, on every linear layer), so a 7B model trains on one GPU next to nothing else."),
         step("tasks", "task_set", instruction="Add long tasks.", why=""),
         step("gym", "gym_environment", ["tasks"], instruction="Add the gym and connect the tasks.", why="Its grader gives the end-of-task outcome."),
         step("agent", "agent_harness", ["gym"], {"max_turns": 60}, "Add the agent harness.", "Long tries: up to 60 turns."),
         step("sandbox", "sandbox_pool", instruction="Add the sandbox pool.", why="Long-lived sandboxes, one per try."),
         step("runner", "harbor_runner", ["agent", "sandbox"], instruction="Add the runner.", why=""),
-        step("steps", "step_reward", ["runner"], {"how": "process reward model"}, "Score each turn.", "Turn-level process rewards give credit to the good turns of a failed try and blame to the bad turns of a lucky one."),
+        step("steps", "step_reward", ["runner"], {"how": "rules in code"}, "Score each turn.", "Turn-level scores give credit to the good turns of a failed try and blame to the bad turns of a lucky one. Here the gym's grader scores each turn by its rules; a trained process reward model is the next option to build."),
         step("shaping", "reward_shaping", instruction="Add reward shaping.", why="A small progress bonus written as a potential difference."),
         step("traj", "trajectory_reward", ["gym", "steps", "shaping", "runner"], {"aggregate": "discounted sum", "gate_on_success": True}, "Combine the turns into one score.", "The bonus terms only count when the task succeeded, so the agent cannot farm them."),
-        step("grpo", "grpo_trainer", ["base", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5}, "Add the GRPO Trainer.", ""),
+        step("grpo", "grpo_trainer", ["lora", "tasks", "traj"], {"num_generations": 8, "beta": 0.0, "learning_rate": 2e-5, "temperature": 1.0, "per_device_train_batch_size": 32, "gradient_accumulation_steps": 1, "max_grad_norm": 1.0, "num_iterations": 1, "loss_type": "dapo", "scale_rewards": "group", "max_completion_length": 512}, "Add the GRPO Trainer.", ""),
         step("verl", "fw_verl", instruction="Run it with veRL.", why=""),
         step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one GPU for the trainer.", ""),
         step("eval", "agent_eval", ["grpo", "tasks"], instruction="Evaluate on held-out tasks.", why=""),

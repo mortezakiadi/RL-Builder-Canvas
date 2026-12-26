@@ -43,6 +43,11 @@
     const R = (typeof RLRecipe !== "undefined") ? RLRecipe : require("./recipe.js");
     const v = A._view(graph, cat);
     const P = (n, k) => A._param(n, k, cat);
+    // A setting of a piece inside a part's box: what the design set, else that piece's default.
+    const S = (n, ref, k) => { const c = n && n.container; if (!c) return undefined;
+      const tp = (c.slots || {})[ref] || (((cat.containers || {})[n.type_id] || {}).children || []).find(ch => ch.ref === ref)?.type_id;
+      const v = (c.params || {})[ref] || {}; if (v[k] !== undefined) return v[k];
+      const d = (((cat.components || {})[tp] || {}).params || []).find(p => p.key === k); return d ? d.default : undefined; };
     const up = (id, port) => v.inEdges(id, port).map(e => v.byId[e.source.node]).filter(Boolean);
     const recipe = R.build(graph, cat);
     const warnings = [], advice = [];
@@ -204,7 +209,7 @@
           links.push({ from: wid, to: "judge", label: "asks the judge model whether each run broke a rule (CAI)", kind: "data",
             why: "Some rules cannot be checked by a program, so a model reads the run and says which rules it broke; broken rules lower the score.", used: "For every scored try, every training step." });
         }
-        agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s);
+        agentic = agenticConfig(v, P, up, t, runner, harness, box, gym, s, S);
         if (gym && P(gym, "name") !== "incident-investigation" && !((cat && cat.seedGyms) || {})[P(gym, "name")]) warnings.push(`Agentic RL: the kit runs the built-in incident-investigation gym. To use your own gym "${P(gym, "name")}", replace the files in agentic/gym and agentic/tasks; the agent, the runner and the trainer stay the same.`);
         const kver = String(((settings || {}).project || {}).k8s_version || "1.36").split(".").map(Number);
         if (nitro && (kver[0] < 1 || (kver[0] === 1 && kver[1] < 36))) warnings.push(`Agentic RL: Nitro Sandboxes need Kubernetes 1.36 or later; this project asks for ${((settings || {}).project || {}).k8s_version}. Set Kubernetes to 1.36 in the project settings.`);
@@ -376,7 +381,7 @@
   // ---------------------------------------------------------------- diagram objects
   // Everything the architecture diagram draws besides the workloads: AWS services,
   // The agentic RL kit's settings, read from the parts on the canvas (trainer/trainer.py reads them).
-  function agenticConfig(v, P, up, t, runner, harness, box, gym, s) {
+  function agenticConfig(v, P, up, t, runner, harness, box, gym, s, S) {
     const find = (type) => v.nodes.find(n => n.type_id === type);
     const tasks = up(t.id, "in_prompts").find(n => n.type_id === "task_set") || find("task_set");
     const steps = find("step_reward"), shaping = find("reward_shaping"), rules = find("agent_constitution"), traj = find("trajectory_reward"), ev = find("agent_eval");
@@ -384,15 +389,32 @@
     if (traj) String(P(traj, "weights") || "").split(",").forEach(x => { const m = x.trim().match(/^(\w+)\s+([-0-9.]+)$/); if (m && m[1] in weights) weights[m[1]] = Number(m[2]); });
     if (!steps) weights.steps = 0;
     if (!shaping) weights.shaping = 0;
-    const train = tasks ? Number(P(tasks, "train")) : 64, tasksPerStep = 4;   // 4 tasks x 8 tries = 32 runs per step keeps a 7B step near 5 minutes
+    // One training step trains on (answers per micro-batch x accumulation steps) tries, which is that number
+    // divided by the group size in tasks: 32 / 8 = 4 tasks x 8 tries in the saved recipes.
+    const G = Number(P(runner, "tries_per_task")) || 8;
+    const batch = Number(P(t, "per_device_train_batch_size")) || 32, accum = Number(P(t, "gradient_accumulation_steps")) || 1;
+    const train = tasks ? Number(P(tasks, "train")) : 64, tasksPerStep = Math.max(1, Math.round(batch * accum / G));
+    const lora = up(t.id, "in_model").find(n => n.type_id === "lora_adapter");
+    const base = v.nodes.find(n => n.type_id === "base_model");
     const epochs = Number(P(t, "epochs")) || 1;
     return {
       model: (s.model && s.model.id) || "Qwen/Qwen2.5-7B-Instruct",
       steps: Math.max(1, Math.round(train * epochs / tasksPerStep)), tasks_per_step: tasksPerStep,
-      group_size: Number(P(runner, "tries_per_task")) || 8,
+      group_size: G,
       train_tasks: train, held_out_tasks: tasks ? Number(P(tasks, "held_out")) : 40,
       lr: Number(P(t, "learning_rate")) || 3e-5, beta: Number(P(t, "beta")) || 0, temperature: Number(P(t, "temperature")) || 1,
       eval_trials: ev ? Number(P(ev, "tries")) : 2, eval_judge: ev ? P(ev, "judge") : "us.anthropic.claude-sonnet-5-5",
+      lora: lora ? { r: Number(P(lora, "r")), alpha: Number(P(lora, "alpha")), dropout: Number(P(lora, "dropout")), target_modules: String(P(lora, "target_modules")) } : null,
+      dtype: base ? P(base, "dtype") : "bfloat16",
+      epsilon: Number(P(t, "epsilon") ?? 0.2), num_iterations: Number(P(t, "num_iterations") || 1), loss_type: P(t, "loss_type") || "dapo",
+      max_grad_norm: Number(P(t, "max_grad_norm") ?? 1.0), gradient_checkpointing: P(t, "gradient_checkpointing") !== false,
+      optimizer_step_tries: batch * accum,
+      top_p: Number(S(t, "rollout", "top_p") ?? 1.0),
+      vllm: { gpu_memory_utilization: Number(S(t, "rollout", "gpu_memory_utilization") ?? 0.85), max_model_len: Number(S(t, "rollout", "max_model_len") ?? 16384),
+              dtype: (S(t, "rollout", "dtype") || "auto") === "float16" ? "half" : (S(t, "rollout", "dtype") || "auto"),
+              // vLLM only accepts these LoRA ranks; the smallest one that holds the adapter's rank
+              max_lora_rank: [8, 16, 32, 64, 128, 256, 320, 512].find(x => x >= (lora ? Number(P(lora, "r")) : 16)) || 512 },
+      mask_tool_tokens: harness ? P(harness, "mask_tool_tokens") !== false : true, context: harness ? P(harness, "context") : "keep all turns",
       max_turns: harness ? Number(P(harness, "max_turns")) : 10,
       max_tokens: harness && P(harness, "max_tokens") != null ? Number(P(harness, "max_tokens")) : 512,
       max_calls: gym && P(gym, "max_calls") != null ? Number(P(gym, "max_calls")) : 14, max_parallel: box ? Number(P(box, "max_parallel")) : 64,
@@ -873,7 +895,8 @@ ${podCommon(perNode, family)}
           image: ${TRAIN_IMAGE}
           command: ["bash", "-c"]
           args:
-            - ${fetch}exec vllm serve "${local}" --gpu-memory-utilization 0.9 --tensor-parallel-size ${perNode} --weight-transfer-config '{"backend": "nccl"}' --logprobs-mode processed_logprobs --port 8000
+            - |
+              ${fetch}exec vllm serve "${local}" --gpu-memory-utilization 0.9 --tensor-parallel-size ${perNode} --weight-transfer-config '{"backend": "nccl"}' --logprobs-mode processed_logprobs --port 8000
           envFrom: [{ configMapRef: { name: rl-canvas-settings } }]
           env:
             - { name: VLLM_SERVER_DEV_MODE, value: "1" }
@@ -1612,10 +1635,11 @@ agentic_run() {  # the vLLM server the agents call, the trial sandboxes (KEDA), 
   aws s3 rm "s3://$BUCKET/runs/agentic/" --recursive --quiet || true
   eval "$(python3 -c "
 import json; c = json.load(open('$ROOT/agentic/agentic.json'))
-print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d MAX_TOKENS=%d MAX_CALLS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s RUNTIME_CLASS=%s' % (c['model'], c['max_parallel'], c['max_turns'], c.get('max_tokens', 512), c.get('max_calls', 14), c['trial_timeout_s'], c['trial_cpu'], c.get('runtime_class') or 'none'))")"
+v = c.get('vllm') or {}
+print('MODEL_ID=%s MAX_PARALLEL=%d MAX_TURNS=%d MAX_TOKENS=%d MAX_CALLS=%d TRIAL_TIMEOUT=%d TRIAL_CPU=%s RUNTIME_CLASS=%s AGENT_DTYPE=%s AGENT_MAX_LEN=%d AGENT_GPU_MEM=%s AGENT_LORA_RANK=%d' % (c['model'], c['max_parallel'], c['max_turns'], c.get('max_tokens', 512), c.get('max_calls', 14), c['trial_timeout_s'], c['trial_cpu'], c.get('runtime_class') or 'none', v.get('dtype', 'half'), v.get('max_model_len', 16384), v.get('gpu_memory_utilization', 0.85), v.get('max_lora_rank', 16)))")"
   for f in "$ROOT"/agentic/k8s/*.yaml; do
     sed -e "s|YOUR_BUCKET|$BUCKET|g" -e "s|YOUR_REGISTRY|$REGISTRY|g" -e "s|YOUR_REGION|$AWS_REGION|g" -e "s|YOUR_QUEUE_URL|$QUEUE_URL|g" \\
-        -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" -e "s|\\"MAX_TOKENS\\"|\\"$MAX_TOKENS\\"|g" -e "s|\\"MAX_CALLS\\"|\\"$MAX_CALLS\\"|g" \\
+        -e "s|AGENT_MODEL|$MODEL_ID|g" -e "s|AGENT_DTYPE|$AGENT_DTYPE|g" -e "s|AGENT_MAX_LEN|$AGENT_MAX_LEN|g" -e "s|AGENT_GPU_MEM|$AGENT_GPU_MEM|g" -e "s|AGENT_LORA_RANK|$AGENT_LORA_RANK|g" -e "s|GPU_FAMILY|${fams[0] || "g6e"}|g" -e "s|MAX_PARALLEL|$MAX_PARALLEL|g" -e "s|\\"MAX_TURNS\\"|\\"$MAX_TURNS\\"|g" -e "s|\\"MAX_TOKENS\\"|\\"$MAX_TOKENS\\"|g" -e "s|\\"MAX_CALLS\\"|\\"$MAX_CALLS\\"|g" \\
         -e "s|TRIAL_TIMEOUT|$TRIAL_TIMEOUT|g" -e "s|TRIAL_CPU|$TRIAL_CPU|g" -e "s|RUNTIME_CLASS|$RUNTIME_CLASS|g" -e "/runtimeClassName: none/d" -e "s|TRIAL_STEPS|$MAXS|g" "$f" > "$A/$(basename "$f")"
   done
   kubectl apply -f "$A/agent-vllm.yaml"

@@ -503,7 +503,7 @@
    "sre"
   ],
   "pattern": "pattern_agentic_incident_rca",
-  "size": 14,
+  "size": 15,
   "kind": "recipe",
   "designs": [
    {
@@ -556,7 +556,7 @@
    "design 01"
   ],
   "pattern": "pattern_sandboxed_agent_tries",
-  "size": 11,
+  "size": 12,
   "kind": "pattern",
   "designs": [
    {
@@ -620,7 +620,7 @@
    "design 08"
   ],
   "pattern": "pattern_long_horizon_credit",
-  "size": 13,
+  "size": 14,
   "kind": "pattern",
   "designs": [
    {

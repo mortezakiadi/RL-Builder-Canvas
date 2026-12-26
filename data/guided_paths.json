@@ -3603,6 +3603,26 @@
     "explanation": "The model inside the agent: Qwen2.5-7B. RL changes only its LoRA weights."
    },
    {
+    "ref": "lora",
+    "action": "add",
+    "type_id": "lora_adapter",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    },
+    "instruction": "Add a LoRA adapter.",
+    "explanation": "Only small low-rank matrices are trained (rank 16, alpha 32, on every linear layer), so a 7B model trains on one GPU next to nothing else."
+   },
+   {
     "ref": "tasks",
     "action": "add",
     "type_id": "task_set",
@@ -3744,7 +3764,7 @@
     "type_id": "grpo_trainer",
     "connect_from": [
      {
-      "ref": "base",
+      "ref": "lora",
       "to_port": "in_model",
       "from_port": "out_model"
      },
@@ -3765,10 +3785,32 @@
      "learning_rate": 2e-05,
      "epochs": 1,
      "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
      "max_completion_length": 512
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 2e-5."
+    "explanation": "8 tries per task form each group; the runner's trajectories replace single answers. LoRA, so the learning rate is 2e-5.",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
+    }
    },
    {
     "ref": "verl",
@@ -3866,6 +3908,26 @@
     "explanation": "RL changes only its weights."
    },
    {
+    "ref": "lora",
+    "action": "add",
+    "type_id": "lora_adapter",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    },
+    "instruction": "Add a LoRA adapter.",
+    "explanation": "Only small low-rank matrices are trained (rank 16, alpha 32, on every linear layer), so a 7B model trains on one GPU next to nothing else."
+   },
+   {
     "ref": "tasks",
     "action": "add",
     "type_id": "task_set",
@@ -3961,7 +4023,7 @@
     "type_id": "grpo_trainer",
     "connect_from": [
      {
-      "ref": "base",
+      "ref": "lora",
       "to_port": "in_model",
       "from_port": "out_model"
      },
@@ -3979,10 +4041,34 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 2e-05
+     "learning_rate": 2e-05,
+     "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
+     "max_completion_length": 512
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": "The tries of the same task form each group."
+    "explanation": "The tries of the same task form each group.",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
+    }
    },
    {
     "ref": "verl",
@@ -4294,6 +4380,26 @@
     "explanation": ""
    },
    {
+    "ref": "lora",
+    "action": "add",
+    "type_id": "lora_adapter",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "r": 16,
+     "alpha": 32,
+     "dropout": 0.0,
+     "target_modules": "all-linear"
+    },
+    "instruction": "Add a LoRA adapter.",
+    "explanation": "Only small low-rank matrices are trained (rank 16, alpha 32, on every linear layer), so a 7B model trains on one GPU next to nothing else."
+   },
+   {
     "ref": "tasks",
     "action": "add",
     "type_id": "task_set",
@@ -4375,10 +4481,10 @@
      }
     ],
     "params": {
-     "how": "process reward model"
+     "how": "rules in code"
     },
     "instruction": "Score each turn.",
-    "explanation": "Turn-level process rewards give credit to the good turns of a failed try and blame to the bad turns of a lucky one."
+    "explanation": "Turn-level scores give credit to the good turns of a failed try and blame to the bad turns of a lucky one. Here the gym's grader scores each turn by its rules; a trained process reward model is the next option to build."
    },
    {
     "ref": "shaping",
@@ -4428,7 +4534,7 @@
     "type_id": "grpo_trainer",
     "connect_from": [
      {
-      "ref": "base",
+      "ref": "lora",
       "to_port": "in_model",
       "from_port": "out_model"
      },
@@ -4446,10 +4552,34 @@
     "params": {
      "num_generations": 8,
      "beta": 0.0,
-     "learning_rate": 2e-05
+     "learning_rate": 2e-05,
+     "temperature": 1.0,
+     "per_device_train_batch_size": 32,
+     "gradient_accumulation_steps": 1,
+     "max_grad_norm": 1.0,
+     "num_iterations": 1,
+     "loss_type": "dapo",
+     "scale_rewards": "group",
+     "max_completion_length": 512
     },
     "instruction": "Add the GRPO Trainer.",
-    "explanation": ""
+    "explanation": "",
+    "slots": {
+     "rollout": {
+      "type_id": "rollout_engine",
+      "params": {
+       "engine": "vLLM",
+       "vllm_mode": "server",
+       "gpu_memory_utilization": 0.85,
+       "max_model_len": 16384,
+       "dtype": "float16",
+       "n": 8,
+       "temperature": 1.0,
+       "top_p": 1.0,
+       "max_new_tokens": 512
+      }
+     }
+    }
    },
    {
     "ref": "verl",

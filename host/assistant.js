@@ -306,6 +306,67 @@
         message: `${name(v, n)} is not potential-based, so its extra points can change which behaviour is best: the agent may learn to collect them instead of finishing the task.` }));
       v.nodes.filter(n => n.type_id === "sandbox_pool" && /gVisor|Firecracker/.test(P(n, "isolation") || "")).forEach(n => out.push({ rule_id: "no_gvisor_on_auto_mode", severity: "warning", node_id: n.id,
         message: "EKS Auto Mode nodes cannot run gVisor or your own Firecracker, so the deployment kit runs each try in a Nitro Sandbox instead: a small virtual machine per pod, built into Auto Mode from Kubernetes 1.36. Set Isolation to Nitro Sandbox to match." }));
+      // The agent deploy kit reads each setting once. Where two parts hold the same number, they must agree,
+      // and options the kit cannot run yet are named, so the design never shows what will not happen.
+      const g = v.nodes.find(n => n.type_id === "grpo_trainer"), run = runners[0];
+      const harness = v.nodes.find(n => n.type_id === "agent_harness"), steps = v.nodes.find(n => n.type_id === "step_reward");
+      const traj = v.nodes.find(n => n.type_id === "trajectory_reward");
+      const err = (id, rule, message) => out.push({ rule_id: rule, severity: "error", node_id: id, message });
+      if (g && run) {
+        const sl = Object.fromEntries(boxSlots(v, g).map(x => [x.ref, x]));
+        const SP = (ref, k) => { const x = sl[ref]; if (!x) return undefined; if ((x.params || {})[k] !== undefined) return x.params[k];
+          const d = ((v.cat.components[x.type_id] || {}).params || []).find(p => p.key === k); return d ? d.default : undefined; };
+        const G = Number(P(run, "tries_per_task"));
+        if (Number(P(g, "num_generations")) !== G)
+          err(g.id, "agent_group_size_match", `${name(v, g)}'s "Group size G" is ${P(g, "num_generations")} but ${name(v, run)}'s "Tries per task" is ${G}. The tries of one task are the group, so set both to the same number.`);
+        if (sl.rollout && Number(SP("rollout", "n")) !== G)
+          err(g.id, "agent_rollout_n_match", `The Rollout Engine in ${name(v, g)}'s box makes ${SP("rollout", "n")} samples per prompt, but the runner makes ${G} tries per task. Set "Samples per prompt" to ${G}.`);
+        if (sl.rollout && SP("rollout", "vllm_mode") === "colocate")
+          err(g.id, "agent_rollout_server", `The agents call a separate vLLM server on its own GPU, so the Rollout Engine's "vLLM mode" must be server.`);
+        if (sl.rollout && Number(SP("rollout", "temperature")) !== Number(P(g, "temperature")))
+          err(g.id, "agent_temperature_match", `The Rollout Engine's temperature (${SP("rollout", "temperature")}) and ${name(v, g)}'s "Rollout temperature" (${P(g, "temperature")}) must be the same.`);
+        if (harness) {
+          const mt = Number(P(harness, "max_tokens"));
+          if (Number(P(g, "max_completion_length")) !== mt)
+            err(g.id, "agent_reply_length_match", `${name(v, g)}'s "Max completion tokens" (${P(g, "max_completion_length")}) and ${name(v, harness)}'s "Most tokens per reply" (${mt}) are the same limit. Set both to the same number.`);
+          if (sl.rollout && Number(SP("rollout", "max_new_tokens")) !== mt)
+            err(g.id, "agent_rollout_tokens_match", `The Rollout Engine's "Max new tokens" (${SP("rollout", "max_new_tokens")}) must equal ${name(v, harness)}'s "Most tokens per reply" (${mt}).`);
+        }
+        const per = Number(P(g, "per_device_train_batch_size")) * Number(P(g, "gradient_accumulation_steps"));
+        if (G > 0 && per % G !== 0)
+          err(g.id, "agent_batch_multiple", `${name(v, g)} trains on ${per} tries per update ("Answers per GPU per micro-batch" x "Gradient accumulation steps"), which is not a whole number of groups of ${G}. Use a multiple of ${G}.`);
+        if (traj) {
+          const then = P(traj, "normalize"), sr = P(g, "scale_rewards");
+          const pair = { "z-score per group": "group", "GRPO group baseline": "none" }[then];
+          if (pair ? sr !== pair : true)
+            err(g.id, "agent_scaling_match", pair ? `${name(v, traj)}'s "Then" is "${then}", so ${name(v, g)}'s "Reward scaling" must be "${pair}".`
+              : `${name(v, traj)}'s "Then" is "none" (no group baseline), which GRPO cannot use: it always compares a try with its group. Set "Then" to "z-score per group" or "GRPO group baseline".`);
+        }
+        if (!v.edges.some(e => e.target.node === g.id && e.target.port === "in_model" && (v.byId[e.source.node] || {}).type_id === "lora_adapter"))
+          err(g.id, "agent_needs_lora", `The agent deploy kit trains a LoRA adapter and sends it to the vLLM server after each step. Put a LoRA Adapter between the model and ${name(v, g)}.`);
+      }
+      if (steps && traj) {
+        const m = String(P(traj, "weights") || "").match(/steps\s+([-0-9.]+)/);
+        if (m && Number(m[1]) !== Number(P(steps, "weight")))
+          err(steps.id, "agent_step_weight_match", `${name(v, steps)}'s "Weight" is ${P(steps, "weight")} but ${name(v, traj)}'s "Objective weights" give steps ${m[1]}. They are the same weight; set both to the same number.`);
+      }
+      if (harness && P(harness, "format") !== "OpenAI tool calls")
+        err(harness.id, "agent_format_not_built", `${name(v, harness)}: the deploy kit reads tool calls in the OpenAI format only. "${P(harness, "format")}" is not built yet.`);
+      if (harness && P(harness, "context") === "summarise old turns")
+        err(harness.id, "agent_summary_not_built", `${name(v, harness)}: "summarise old turns" is not built in the deploy kit yet. Use "keep all turns" or "drop oldest tool results".`);
+      // These settings describe the built-in incident gym, whose grader, progress measure and world are code.
+      // A different text here would not change what runs, so the deploy refuses it until that gym is editable.
+      const gymNode = v.nodes.find(n => n.type_id === "gym_environment");
+      const builtIn = !gymNode || P(gymNode, "name") === "incident-investigation";
+      const DESCRIBES = [["gym_environment", "world"], ["gym_environment", "grader"], ["gym_environment", "tools"], ["step_reward", "checks"], ["reward_shaping", "progress"]];
+      if (builtIn) DESCRIBES.forEach(([tp, key]) => v.nodes.filter(n => n.type_id === tp).forEach(n => {
+        const d = ((v.cat.components[tp] || {}).params || []).find(p => p.key === key);
+        if (d && P(n, key) !== d.default) err(n.id, "agent_builtin_gym_text", `${name(v, n)}: "${d.label}" describes the built-in incident gym, whose rules are code. Writing a different text here does not change them yet; set it back to "${d.default}".`);
+      }));
+      v.nodes.filter(n => n.type_id === "agent_constitution" && P(n, "scope") !== "every action and the whole run").forEach(n =>
+        err(n.id, "agent_rule_scope_not_built", `${name(v, n)}: the deploy kit's judge reads every action of a try at once and counts the broken rules for the whole try. "${P(n, "scope")}" on its own is not built yet.`));
+      if (steps && P(steps, "how") !== "rules in code")
+        err(steps.id, "step_scorer_not_built", `${name(v, steps)}: "${P(steps, "how")}" is not built in the deploy kit yet. Today the gym's grader scores each turn by its rules in code.`);
     }
     const tr = trainers(v);
     tr.forEach(t => {

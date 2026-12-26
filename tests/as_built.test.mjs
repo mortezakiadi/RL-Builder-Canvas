@@ -7,7 +7,11 @@
 //   2. every line on those drawings (other than add-ons such as a framework or GPUs) is a flow the
 //      code performs, so the drawing never shows data that does not move;
 //   3. every setting the kit's code reads from its environment is either set by the deploy files from
-//      a part's setting, or is wiring (an address, a path) listed below with the reason.
+//      a part's setting, or is wiring (an address, a path) listed below with the reason;
+//   4. every setting on those parts, and on the pieces inside their boxes, either reaches the deploy
+//      (the agent config reads it) or has a Validate rule that refuses a value the kit cannot run yet,
+//      or is listed below as deployment plumbing with the reason. So the saved recipe's value is what
+//      runs, and any other value a person picks is either run or refused with a reason.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -29,7 +33,8 @@ const FLOWS = [
   { from: "agent_constitution", to: "trajectory_reward", carries: "the broken-rule count", file: "kit/agentic/trainer/trainer.py", has: "def broken_rules(" },
   { from: "trajectory_reward", to: "grpo_trainer", carries: "one score per run", file: "kit/agentic/trainer/trainer.py", has: "def run_score(" },
   { from: "task_set", to: "grpo_trainer", carries: "the training tasks", file: "kit/agentic/trainer/trainer.py", has: 'v["split"] == "train"' },
-  { from: "base_model", to: "grpo_trainer", carries: "the starting model", file: "kit/agentic/trainer/trainer.py", has: 'MODEL = C["model"]' },
+  { from: "base_model", to: "lora_adapter", carries: "the starting model's frozen weights", file: "kit/agentic/trainer/trainer.py", has: "AutoModelForCausalLM.from_pretrained(MODEL" },
+  { from: "lora_adapter", to: "grpo_trainer", carries: "the model with its trainable LoRA matrices", file: "kit/agentic/trainer/trainer.py", has: "model = get_peft_model(base, LoraConfig(" },
   { from: "grpo_trainer", to: "agent_eval", carries: "the trained adapter", file: "kit/agentic/trainer/trainer.py", has: "model.save_pretrained(" },
   { from: "task_set", to: "agent_eval", carries: "the held-out tasks", file: "kit/agentic/trainer/trainer.py", has: 'v["split"] == "eval"' },
 ];
@@ -87,4 +92,37 @@ test("every setting the kit reads is set from the design or is listed wiring", (
   const fromDesign = (v) => new RegExp(`s\\|[\\\\"]*${v}[\\\\"]*\\|`).test(deploy);
   const unset = [...reads].filter(([v]) => !WIRING[v] && !fromDesign(v)).map(([v, f]) => `${v}, read by ${f}, is not set from any part's setting`);
   assert.deepEqual(unset, []);
+});
+
+// Settings about where and how the cluster runs, not about how the model learns.
+const PLUMBING = {
+  "base_model.size_b": "used to size the GPUs; the model id decides what is loaded",
+  "task_set.source": "where the tasks are kept; the kit always ships the gym's own task folder",
+  "task_set.example": "an example shown to people; the tasks themselves are the dataset",
+  "gym_environment.name": "picks the gym; another name adds that gym's containers or a warning",
+  "sandbox_pool.scaler": "KEDA on queue length is how the kit starts pods",
+  "sandbox_pool.network": "the kit's network policy allows only the model server",
+  "harbor_runner.store": "where finished tries are written; the bucket setup.sh makes",
+  "harbor_runner.policy_server": "the agents call the kit's vLLM server",
+  "agent_eval.metrics": "a list of what the evaluation reports",
+  "fw_verl.version": "the framework the guide names; the kit has its own trainer",
+  "rollout_engine.engine": "the agent kit serves the model with vLLM",
+  "reference_model.share_weights_lora": "the kit's reference is always the base without the adapter",
+  "trajectory_reward.weights": "read by the reward config (weights text)",
+};
+test("every setting on the agent recipes reaches the deploy, is refused when it cannot run, or is plumbing", () => {
+  const comps = Object.fromEntries(JSON.parse(read("data/components.json")).map(c => [c.id, c]));
+  const containers = JSON.parse(read("data/containers.json"));
+  const infra = read("host/infra.js"), checks = read("host/assistant.js");
+  const reached = (k) => new RegExp(`[PS]\\([^)]*"${k}"\\)`).test(infra);
+  const refused = (k) => new RegExp(`"${k}"`).test(checks.slice(checks.indexOf("agentic RL: an agent that acts"), checks.indexOf("const tr = trainers(v);")));
+  const orphans = new Set();
+  for (const [, c] of AGENT_RECIPES) for (const n of c.nodes) {
+    const types = [n.type_id, ...(((containers[n.type_id] || {}).children) || []).map(ch => ch.type_id)];
+    for (const tp of types) for (const p of (comps[tp] || {}).params || []) {
+      const id = `${tp}.${p.key}`;
+      if (!PLUMBING[id] && !reached(p.key) && !refused(p.key)) orphans.add(`${id} ("${p.label}") is shown but neither reaches the deploy nor is checked`);
+    }
+  }
+  assert.deepEqual([...orphans].sort(), []);
 });

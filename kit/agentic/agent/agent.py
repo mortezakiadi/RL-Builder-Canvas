@@ -31,6 +31,14 @@ llm = OpenAI(base_url=os.environ.get("LLM_BASE_URL", "http://vllm-agent.rl-canva
              api_key="not-needed", timeout=120)
 
 
+KEEP_TOOL_RESULTS = 4      # "drop oldest tool results": how many of the latest tool results stay word for word
+def fit_context(messages, how):
+    """The conversation the model sees this turn, from the Agent Harness's "When the transcript gets long"."""
+    if how != "drop oldest tool results":
+        return messages
+    tool_at = [i for i, m in enumerate(messages) if m["role"] == "tool"]
+    old = set(tool_at[:-KEEP_TOOL_RESULTS]) if len(tool_at) > KEEP_TOOL_RESULTS else set()
+    return [{**m, "content": "[an older tool result was dropped to save space]"} if i in old else m for i, m in enumerate(messages)]
 def to_openai_tools(mcp_tools):
     return [{"type": "function",
              "function": {"name": t.name, "description": t.description or "",
@@ -50,12 +58,14 @@ async def run_episode(task):
                 messages.insert(0, {"role": "system", "content": task["system_hint"]})
             turns, stop_reason = [], "max_turns"
             for turn in range(MAX_TURNS):
-                prompt_messages = json.loads(json.dumps(messages))
+                seen = fit_context(messages, task.get("context", "keep all turns"))
+                prompt_messages = json.loads(json.dumps(seen))
                 t0 = time.time()
                 try:
                     r = llm.chat.completions.create(
-                        model=task["model"], messages=messages, tools=tools, tool_choice="auto",
-                        temperature=float(task.get("temperature", 1.0)), max_tokens=int(os.environ.get("MAX_TOKENS", "256")),
+                        model=task["model"], messages=seen, tools=tools, tool_choice="auto",
+                        temperature=float(task.get("temperature", 1.0)), top_p=float(task.get("top_p", 1.0)),
+                        max_tokens=int(os.environ.get("MAX_TOKENS", "256")),
                         logprobs=True, extra_body={"return_tokens_as_token_ids": True})
                 except Exception as e:                  # e.g. the conversation no longer fits the model's context
                     stop_reason = "model_error: " + type(e).__name__ + ": " + str(e)[:200]

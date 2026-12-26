@@ -17,8 +17,8 @@ spec:
       containers:
         - name: vllm
           image: vllm/vllm-openai:v0.35.0
-          args: ["--model=AGENT_MODEL", "--dtype=half", "--max-model-len=16384", "--gpu-memory-utilization=0.85",
-                 "--enable-auto-tool-choice", "--tool-call-parser=hermes", "--enable-lora", "--max-lora-rank=16",
+          args: ["--model=AGENT_MODEL", "--dtype=AGENT_DTYPE", "--max-model-len=AGENT_MAX_LEN", "--gpu-memory-utilization=AGENT_GPU_MEM",
+                 "--enable-auto-tool-choice", "--tool-call-parser=hermes", "--enable-lora", "--max-lora-rank=AGENT_LORA_RANK",
                  "--max-loras=2", "--port=8000"]
           env:
             - {name: HF_HOME, value: /cache/hf}

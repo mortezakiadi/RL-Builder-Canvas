@@ -670,14 +670,14 @@
    "group": "RL · Trainers",
    "after": [
     {
-     "id": "base_model",
-     "port": "in_model",
-     "n": 10
-    },
-    {
      "id": "gpu_pool",
      "port": "in_addons",
      "n": 10
+    },
+    {
+     "id": "base_model",
+     "port": "in_model",
+     "n": 7
     },
     {
      "id": "fw_trl",
@@ -702,6 +702,11 @@
     {
      "id": "reward_combiner",
      "port": "in_reward",
+     "n": 3
+    },
+    {
+     "id": "lora_adapter",
+     "port": "in_model",
      "n": 3
     },
     {
@@ -2337,10 +2342,15 @@
     {
      "id": "base_model",
      "port": "in_model",
-     "n": 1
+     "n": 4
     }
    ],
    "before": [
+    {
+     "id": "grpo_trainer",
+     "port": "in_model",
+     "n": 3
+    },
     {
      "id": "sft_trainer",
      "port": "in_model",
@@ -2348,6 +2358,9 @@
     }
    ],
    "scenarios": [
+    "agentic_incident_rca",
+    "long_horizon_credit",
+    "sandboxed_agent_tries",
     "sft_baseline"
    ]
   }
@@ -3985,12 +3998,17 @@
     {
      "id": "grpo_trainer",
      "port": "in_model",
-     "n": 10
+     "n": 7
     },
     {
      "id": "sft_trainer",
      "port": "in_model",
      "n": 6
+    },
+    {
+     "id": "lora_adapter",
+     "port": "in_model",
+     "n": 4
     },
     {
      "id": "rollout_engine",
@@ -4006,11 +4024,6 @@
      "id": "dpo_trainer",
      "port": "in_model",
      "n": 2
-    },
-    {
-     "id": "lora_adapter",
-     "port": "in_model",
-     "n": 1
     },
     {
      "id": "kto_trainer",

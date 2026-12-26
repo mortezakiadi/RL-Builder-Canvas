@@ -47,11 +47,39 @@ TRAIN_TASKS = [t for t, v in INSTR.items() if v["split"] == "train"][: int(C["tr
 EVAL_TASKS = [t for t, v in INSTR.items() if v["split"] == "eval"][: (2 if TRIAL else int(C["held_out_tasks"]))]
 
 tok = AutoTokenizer.from_pretrained(MODEL)
-base = AutoModelForCausalLM.from_pretrained(MODEL, torch_dtype=torch.bfloat16).cuda()
-base.gradient_checkpointing_enable()
-base.enable_input_require_grads()
-model = get_peft_model(base, LoraConfig(r=16, lora_alpha=32, target_modules="all-linear", task_type="CAUSAL_LM"))
+# Every number below comes from the design (agentic.json, written by the canvas from the parts' settings).
+# The defaults after .get() are the saved recipes' values, for a config written before that setting existed.
+DTYPE = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}[C.get("dtype", "bfloat16")]
+LORA = C.get("lora") or {"r": 16, "alpha": 32, "dropout": 0.0, "target_modules": "all-linear"}
+EPSILON, ITERATIONS, LOSS_TYPE = float(C.get("epsilon", 0.2)), int(C.get("num_iterations", 1)), C.get("loss_type", "dapo")
+MAX_GRAD_NORM, MAX_TOKENS = float(C.get("max_grad_norm", 1.0)), int(C.get("max_tokens", 512))
+STEP_TRIES = int(C.get("optimizer_step_tries", 0)) or None          # tries per optimizer step; None = all tries of the step
+MASK_TOOL_TOKENS = bool(C.get("mask_tool_tokens", True))
+base = AutoModelForCausalLM.from_pretrained(MODEL, torch_dtype=DTYPE).cuda()
+if C.get("gradient_checkpointing", True):
+    base.gradient_checkpointing_enable()
+    base.enable_input_require_grads()
+targets = LORA["target_modules"]
+targets = targets if targets == "all-linear" else [x.strip() for x in str(targets).split(",") if x.strip()]
+model = get_peft_model(base, LoraConfig(r=int(LORA["r"]), lora_alpha=int(LORA["alpha"]), lora_dropout=float(LORA.get("dropout", 0.0)),
+                                        target_modules=targets, task_type="CAUSAL_LM"))
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=LR)
+def token_loss(logp, old_logp, adv, kl, n_tokens, n_seqs):
+    """One try's loss, from the design's GRPO settings (pure, so tests can run it on a CPU).
+    logp: this pass's log-probabilities of the trained tokens; old_logp: the same before any update in
+    this batch (equal to logp on the first update); n_tokens / n_seqs: the trained tokens and tries in
+    this optimizer step. ratio = exp(logp - old_logp) is cut at 1 +- epsilon, as in PPO and TRL."""
+    ratio = torch.exp(logp - old_logp)
+    if LOSS_TYPE == "cispo":
+        per_tok = -(torch.clamp(ratio, max=1 + EPSILON).detach() * adv * logp)
+    else:
+        per_tok = -torch.min(ratio * adv, torch.clamp(ratio, 1 - EPSILON, 1 + EPSILON) * adv)
+    per_tok = per_tok + BETA * kl
+    if LOSS_TYPE == "grpo":                         # average this try's tokens, then the tries
+        return per_tok.mean() / max(1, n_seqs)
+    if LOSS_TYPE == "dr_grpo":                      # a fixed divisor: tries x the longest allowed reply
+        return per_tok.sum() / max(1, n_seqs * MAX_TOKENS)
+    return per_tok.sum() / max(1, n_tokens)         # dapo, bnpo, cispo: every trained token counts the same
 
 
 def put_json(key, obj):
@@ -78,7 +106,8 @@ def enqueue(suite, task_ids, trials, model_name, version):
         for k in range(trials):
             batch.append({"Id": str(len(batch)), "MessageBody": json.dumps(
                 {"suite": suite, "task_id": tid, "trial": k, "model": model_name,
-                 "policy_version": version, "group": tid, "temperature": TEMPERATURE})})
+                 "policy_version": version, "group": tid, "temperature": TEMPERATURE,
+                 "top_p": float(C.get("top_p", 1.0)), "context": C.get("context", "keep all turns")})})
             if len(batch) == 10:
                 sqs.send_message_batch(QueueUrl=QUEUE_URL, Entries=batch)
                 batch = []
@@ -212,9 +241,7 @@ def grpo_step(results, step):
         adv = rw if how == "none" else (rw - rw.mean()) if how == "GRPO group baseline" else (rw - rw.mean()) / (rw.std() + 1e-8)
         work += [(traj, a) for (traj, _), a in zip(g, adv)]
     model.train()
-    opt.zero_grad()
     n_tok, kl_sum = 0, 0.0
-    total_tokens = sum(len(t["completion_token_ids"]) for tr, _ in work for t in tr["turns"]) or 1
     inner = model.get_base_model()                 # LoRA layers sit inside it; lm_head is not adapted
     def token_logp(ids, spans):
         """Log-probabilities of the tokens in spans (start, end) of ids, computing the output layer only there."""
@@ -229,10 +256,11 @@ def grpo_step(results, step):
             if seq[i:i + n] == sub:
                 return i
         return -1
-    for traj, adv in work:
+    def passes_of(traj):
+        """The token sequences to train on for one try, and the spans of trained tokens in each."""
         turns = [t for t in traj["turns"] if t["completion_token_ids"]]
         if not turns:
-            continue
+            return []
         # One pass over the whole try: the last turn's prompt already holds every earlier reply. Use it when
         # every earlier reply's sampled tokens appear there unchanged; otherwise train turn by turn.
         last = turns[-1]
@@ -245,33 +273,49 @@ def grpo_step(results, step):
                 break
             spans.append((i, i + len(t["completion_token_ids"])))
             at = spans[-1][1]
-        passes = []
         if spans is not None:
             spans.append((len(full) - len(last["completion_token_ids"]), len(full)))
-            passes.append((full, spans))
-        else:
-            for t in turns:
-                p_ids = prompt_ids(t["prompt_messages"], traj["tools"])
-                passes.append((p_ids + t["completion_token_ids"], [(len(p_ids), len(p_ids) + len(t["completion_token_ids"]))]))
-        for seq, sp in passes:
-            ids = torch.tensor([seq], device="cuda")
-            logp = token_logp(ids, sp)
-            if BETA > 0:
-                with torch.no_grad(), model.disable_adapter():
-                    ref = token_logp(ids, sp)
-                kl = torch.exp(ref - logp) - (ref - logp) - 1
-            else:
-                kl = torch.zeros_like(logp)
-            loss = (-(float(adv) * logp) + BETA * kl).sum() / total_tokens
-            loss.backward()
-            n_tok += logp.numel()
-            kl_sum += kl.detach().sum().item()
-    if work:
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
+            if not MASK_TOOL_TOKENS:                # train everything from the first reply on, tool results included
+                spans = [(spans[0][0], len(full))]
+            return [(full, spans)]
+        out = []
+        for t in turns:
+            p_ids = prompt_ids(t["prompt_messages"], traj["tools"])
+            out.append((p_ids + t["completion_token_ids"], [(len(p_ids), len(p_ids) + len(t["completion_token_ids"]))]))
+        return out
+    prepared = [(passes_of(traj), adv) for traj, adv in work]
+    prepared = [(ps, adv) for ps, adv in prepared if ps]
+    chunk = STEP_TRIES or len(prepared) or 1
+    old = {}                                       # log-probabilities before this batch's first update
+    for it in range(ITERATIONS):
+        for c0 in range(0, len(prepared), chunk):
+            part = prepared[c0:c0 + chunk]
+            n_tokens = sum(sum(b - a for a, b in sp) for ps, _ in part for _, sp in ps) or 1
+            opt.zero_grad()
+            for k, (ps, adv) in enumerate(part):
+                for q, (seq, sp) in enumerate(ps):
+                    ids = torch.tensor([seq], device="cuda")
+                    logp = token_logp(ids, sp)
+                    key = (c0 + k, q)
+                    if key not in old:
+                        old[key] = logp.detach()
+                    if BETA > 0:
+                        with torch.no_grad(), model.disable_adapter():
+                            ref = token_logp(ids, sp)
+                        kl = torch.exp(ref - logp) - (ref - logp) - 1
+                    else:
+                        kl = torch.zeros_like(logp)
+                    loss = token_loss(logp, old[key], float(adv), kl, n_tokens, len(part))
+                    loss.backward()
+                    if it == 0:
+                        n_tok += logp.numel()
+                        kl_sum += kl.detach().sum().item()
+            if MAX_GRAD_NORM > 0:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), MAX_GRAD_NORM)
+            opt.step()
     scores = [x["score"] for x in lines]
     return {"mean_score": float(np.mean(scores)) if scores else 0.0, "zero_variance_share": zero_var / max(1, len(groups)),
-            "trained_trajectories": len(work), "trained_tokens": n_tok, "kl": kl_sum / max(1, n_tok),
+            "trained_trajectories": len(prepared), "trained_tokens": n_tok, "kl": kl_sum / max(1, n_tok),
             "broken_rules": float(np.mean([x["broken_rules"] for x in lines])) if lines else 0.0}
 
 

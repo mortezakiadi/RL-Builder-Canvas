@@ -115,6 +115,11 @@
       const n = createNode(m.payload, nextFreeColumnX(), 80);
       if (n) { placeNear(n); render(); emitChange(); focusNode(n.id); setTimeout(() => showLinkOptions(n.id), 0); }
     }
+    else if (m.command === "add_lines") {
+      // Lines a newer version of a ready-made design has, added to an older saved copy (parts stay where they are).
+      (m.payload || []).forEach(l => { if (nodeById(l.from) && nodeById(l.to)) connectExplicit(l.from, l.to, l.to_port); });
+      render(); emitChange();
+    }
     else if (m.command === "set_slot") {
       // Apply a best-practice change inside a trainer box: swap the slot and/or set its settings.
       const p = m.payload || {}, n = nodeById(p.node);

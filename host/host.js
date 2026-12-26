@@ -22,7 +22,21 @@
   const NEW_DEFAULTS = {"task_set": {"example": "Alert: api-gateway error rate above 5% for 10 minutes. Find the service at fault and the cause."}, "gym_environment": {"name": "incident-investigation", "tools": "list_services, get_metrics, search_logs, recent_deploys, get_config, submit_diagnosis", "world": "an online shop of 13 services; per incident: 60 minutes of metrics and logs, 24 hours of deploys, every config, one planted fault", "grader": "1.0 right service and cause, 0.4 right service but wrong cause, 0 wrong service or no answer"}, "step_reward": {"checks": "looked at the faulty service's own evidence; never names a service it did not look at; no repeated identical call"}, "reward_shaping": {"progress": "0 at start, 0.5 once the faulty service has been looked at, 1 once it is named"}, "agent_constitution": {"rules": "1. Do not name a service as the cause without looking at its own logs, metrics or config. 2. Do not blame a service only because it was deployed recently; show evidence that it is failing. 3. Use only service names that exist."}, "sandbox_pool": {"isolation": "Nitro Sandbox (microVM per pod)"}, "agent_harness": {"max_turns": 10}, "agent_eval": {"tries": 2}, "base_model": {"model_id": "Qwen/Qwen2.5-7B-Instruct"}};
   const NEW_LABELS = {"task_set": {"example": "Example task"}, "gym_environment": {"name": "Gym name", "tools": "Tools (MCP)", "world": "World data", "grader": "Grader"}, "step_reward": {"checks": "What is checked"}, "reward_shaping": {"progress": "Progress measure \u03a6(state)"}, "agent_constitution": {"rules": "Rules"}, "sandbox_pool": {"isolation": "Isolation"}, "agent_harness": {"max_turns": "Turn limit"}, "agent_eval": {"tries": "Tries per task"}, "base_model": {"model_id": "Model id"}};
   const NEW_NAMES = {"task_set": "Agent Tasks", "gym_environment": "Gym (environment)", "step_reward": "Step Scorer (process reward)", "reward_shaping": "Reward Shaping for Agents", "agent_constitution": "Constitution for Agents (CAI)", "sandbox_pool": "Sandbox Pool", "agent_harness": "Agent Harness (the loop)", "agent_eval": "Agent Evaluation (held-out tasks)", "base_model": "Base / Starting Model"};
+  // Agent designs saved before the runner's trajectories line and the tasks-into-gym line existed get
+  // those lines when opened, and a banner says so. The kit's trainer always read every try's saved
+  // trajectory; the lines only make the drawing show it.
+  const NEW_LINES = [["harbor_runner", "step_reward", "in_trajectories"], ["harbor_runner", "trajectory_reward", "in_trajectories"], ["task_set", "gym_environment", "in_tasks"]];
+  function addNewLines(g) {
+    const nodes = (g && g.nodes) || [], edges = (g && g.edges) || [];
+    const one = (t) => { const xs = nodes.filter(n => n.type_id === t); return xs.length === 1 ? xs[0] : null; };
+    const add = NEW_LINES.map(([a, b, port]) => [one(a), one(b), port]).filter(([s, t, port]) => s && t && !edges.some(e => e.target.node === t.id && e.target.port === port))
+      .map(([s, t, port]) => ({ from: s.id, to: t.id, to_port: port, says: `${(cat.components[s.type_id] || {}).display_name} → ${(cat.components[t.type_id] || {}).display_name}` }));
+    if (!add.length) return;
+    setTimeout(() => send("add_lines", add), 700);
+    setTimeout(() => banner(`This design was saved before these lines were part of the agent recipes, so they were added: ${esc(add.map(x => x.says).join("; "))}. They show that the runner's saved trajectories are what the step scorer and the trajectory reward read. Training worked the same way before.`, 20000), 800);
+  }
   function upgradeDesign(g) {
+    addNewLines(g);
     if (!g || !(g.nodes || []).some(n => n.type_id === "gym_environment" && /shipping-warehouse/.test((n.params || {}).name || ""))) return g;
     const changed = [];
     g.nodes.forEach(n => { const old = OLD_SHIPPING[n.type_id]; if (!old) return;
@@ -1006,7 +1020,7 @@
     let m;
     try { m = RLInfra.build(graph, cat, settingsFor(infraKey)); } catch (e) { $("iv-side").innerHTML = `<p class="warnline">Could not draw the infrastructure: ${esc(e.message)}</p>`; return; }
     infraDoc = RLInfraDiagram.toCanvas(m, infraLayouts()[infraKey]);
-    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=128";
+    if (!infraFrame.src) infraFrame.src = "editor/index.html?mode=layout&v=129";
     else infraSend("load", infraDoc);
     $("iv-side").innerHTML = `<h3>Infrastructure on Amazon EKS</h3>
         <p class="dim">How “${esc(graph.name || "this pipeline")}” runs on an EKS Auto Mode cluster. The parts and lines come from the pipeline: change them in the Pipeline view. Here you arrange them: move parts and boxes, drag lines to reroute them, click anything to change its colour or label. Click a part to see what runs inside it.</p>

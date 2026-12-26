@@ -151,21 +151,40 @@ def _write_files(files: dict) -> str:
         with open(p, "w", encoding="utf-8") as f:
             f.write(text)
     return d
+# Stand-in values for the agent kit's placeholders, so its files can be checked before run.sh fills them in.
+STAND_IN = {"YOUR_BUCKET": "test-bucket", "YOUR_REGISTRY": "123456789012.dkr.ecr.us-west-2.amazonaws.com", "YOUR_REGION": "us-west-2",
+            "YOUR_QUEUE_URL": "https://sqs.us-west-2.amazonaws.com/123456789012/test", "AGENT_MODEL": "Qwen/Qwen2.5-7B-Instruct",
+            "AGENT_DTYPE": "half", "AGENT_MAX_LEN": "16384", "AGENT_GPU_MEM": "0.85", "AGENT_LORA_RANK": "16", "GPU_FAMILY": "g6e",
+            "MAX_PARALLEL": "64", "TRIAL_TIMEOUT": "300", "TRIAL_CPU": "0.5", "TRIAL_STEPS": "1", "RUNTIME_CLASS": "isolated-sandbox"}
+QUOTED = {"MAX_TURNS": "10", "MAX_TOKENS": "512", "MAX_CALLS": "14"}
 def _k8s_files(d):
+    """The Kubernetes files: everything under k8s/ and agentic/k8s/ (the agent kit's files with stand-in values)."""
     out = []
-    for root, _, names in os.walk(d):
-        for n in names:
-            if re.search(r"\.ya?ml$", n) and "/agentic/k8s/" not in os.path.join(root, n).replace("\\", "/") + "/":
-                out.append(os.path.join(root, n))
-    return sorted(out)
+    for sub in ("k8s", os.path.join("agentic", "k8s")):
+        base = os.path.join(d, sub)
+        if not os.path.isdir(base):
+            continue
+        for n in sorted(os.listdir(base)):
+            if not re.search(r"\.ya?ml$", n):
+                continue
+            f = os.path.join(base, n)
+            if sub != "k8s":
+                text = open(f, encoding="utf-8").read()
+                for k, v in STAND_IN.items():
+                    text = re.sub(r"\b" + k + r"\b", v, text)
+                for k, v in QUOTED.items():
+                    text = text.replace(f'"{k}"', f'"{v}"')
+                f = os.path.join(d, "rendered-" + n)
+                open(f, "w", encoding="utf-8").write(text)
+            out.append(f)
+    return out
 def _dry_run(job, kube_args, files_dir):
     """kubectl apply --dry-run=server on every Kubernetes file; objects whose kind the cluster does not know are listed apart."""
     failed, unknown, ok = [], [], 0
     for f in _k8s_files(files_dir):
-        rel = os.path.relpath(f, files_dir)
-        if "/agentic/" in "/" + rel.replace("\\", "/"):
-            continue                      # the agent kit's files hold placeholders until run.sh renders them
+        rel = os.path.relpath(f, files_dir).replace("rendered-", "agentic/k8s/")
         rc, out = _run(["kubectl", *kube_args, "apply", "--dry-run=server", "-f", f], 120)
+        out = out.replace(f, rel).replace(files_dir + os.sep, "")
         job["log"].append(f"{rel}: {'accepted' if rc == 0 else 'refused'}")
         if rc == 0:
             ok += 1
@@ -185,9 +204,14 @@ def _layer2(job, files_dir):
     job["log"].append("installing KEDA's object definitions")
     _run(["helm", "repo", "add", "kedacore", "https://kedacore.github.io/charts"], 60)
     _run(["helm", "repo", "update", "kedacore"], 120)
-    rc, crds = _run(["helm", "show", "crds", "kedacore/keda"], 120)
-    if rc == 0:
-        _run(["kubectl", *ctx, "apply", "--server-side", "-f", "-"], 120, input=crds)
+    # The KEDA chart keeps its object definitions among its templates, so render it and keep only those.
+    import yaml
+    rc, rendered = _run(["helm", "template", "keda", "kedacore/keda", "--namespace", "keda"], 180)
+    crds = [d for d in yaml.safe_load_all(rendered) if isinstance(d, dict) and d.get("kind") == "CustomResourceDefinition"] if rc == 0 else []
+    if not crds:
+        return {"ok": False, "problems": [f"could not get KEDA's object definitions from its Helm chart: {rendered.strip()[-200:]}"]}
+    rc, out = _run(["kubectl", *ctx, "apply", "--server-side", "-f", "-"], 180, input=yaml.safe_dump_all(crds))
+    job["log"].append(f"installed {len(crds)} KEDA object definitions" if rc == 0 else f"KEDA definitions failed: {out.strip()[-200:]}")
     _run(["kubectl", *ctx, "create", "namespace", "rl-canvas"], 30)
     ok, failed, unknown = _dry_run(job, ctx, files_dir)
     notes = [f"{len(unknown)} object(s) use kinds only EKS has; layer 2b checks them"] if unknown else []

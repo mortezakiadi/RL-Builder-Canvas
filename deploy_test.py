@@ -193,8 +193,15 @@ def _k8s_files(d):
 def _dry_run(job, kube_args, files_dir):
     """kubectl apply --dry-run=server on every Kubernetes file; objects whose kind the cluster does not know are listed apart."""
     failed, unknown, ok = [], [], 0
+    import yaml
     for f in _k8s_files(files_dir):
         rel = os.path.relpath(f, files_dir).replace("rendered-", "agentic/k8s/")
+        try:
+            if not [x for x in yaml.safe_load_all(open(f, encoding="utf-8").read()) if x]:
+                job["log"].append(f"{rel}: holds no objects for this design; nothing to check")
+                continue
+        except yaml.YAMLError:
+            pass                          # layer 1 already reports a file that does not parse
         rc, out = _run(["kubectl", *kube_args, "apply", "--dry-run=server", "-f", f], 120)
         out = out.replace(f, rel).replace(files_dir + os.sep, "")
         job["log"].append(f"{rel}: {'accepted' if rc == 0 else 'refused'}")

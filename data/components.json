@@ -201,6 +201,22 @@
     ],
     "hint": "",
     "src": "typical"
+   },
+   {
+    "key": "written_by",
+    "label": "Answers written by",
+    "type": "select",
+    "default": "another model or people",
+    "options": [
+     "another model or people",
+     "the model being trained"
+    ],
+    "hint": "",
+    "src": "typical",
+    "explain": {
+     "another model or people": "The pairs come from elsewhere (a public set, a bigger model, people). DPO learns from answers its own model would not write, which usually works better after an SFT stage.",
+     "the model being trained": "The starting model wrote both answers of each pair, and someone picked the better one: the pairs are on-policy, so no SFT stage is needed first."
+    }
    }
   ],
   "glyph": "scale",

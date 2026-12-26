@@ -634,5 +634,40 @@
     "url": "https://mortezakiadi.github.io/Kubernetes-deep-dives/#design-sandboxing"
    }
   ]
+ },
+ {
+  "id": "tc_review_decisions",
+  "title": "Learning from reviewers' accept / reject decisions: KTO vs DPO vs SFT",
+  "family": "kto",
+  "policy": "offline",
+  "signal": "reviewers' yes / no per item",
+  "cost": 3,
+  "when": "You have reviewers' accept / reject decisions on generated items and want to know whether to train with KTO, DPO or SFT. Each method trains from the same decisions, and the comparison picks one.",
+  "watch": "Each method's final score with its 95% range on both seeds, correct answers, the final judge's accept share, and answer length.",
+  "ablate": "KTO's desirable weight (balance 1:1 vs the KTO paper's 4:3); DPO on all pairs vs one pair per prompt; SFT on accepted answers vs accepted plus lightly edited ones.",
+  "keywords": [
+   "review decisions",
+   "accept reject",
+   "thumbs up",
+   "learning architect",
+   "kto",
+   "dpo",
+   "sft",
+   "compare methods",
+   "which method",
+   "reviewer feedback",
+   "t&c"
+  ],
+  "pattern": "pattern_tc_review_decisions",
+  "size": 14,
+  "kind": "pattern",
+  "designs": [],
+  "business": "A Learning Architect who reviews quiz items leaves one decision per item: accept it, with small edits at most, or reject it. Those decisions pile up for free, but nobody knows the best way to train on them. KTO learns from each yes or no on its own, DPO needs an accepted and a rejected answer to the same prompt, and SFT copies the accepted answers and ignores the rest. The goal is a measured recommendation for which training job to run when new decisions come in. The three methods train on the same decisions and are scored by the same final judge, so the only difference is how each uses the reviewers' work.",
+  "good": [
+   "The same 800 decisions feed all three methods: KTO trains on all 800, DPO on the 168 accepted-and-rejected pairs from the 52 prompts that got both, SFT on the 82 accepted answers.",
+   "Each method is scored on the same 40 held-out prompts, 4 answers each, by the final judge (Claude Sonnet), with a 95% range.",
+   "A method is recommended only if it is at least 0.03 above the others on both seeds and its range clears the next best; otherwise the cheapest one within 0.03 of the best is recommended and the report says the methods did not separate.",
+   "Answer lengths are compared too, since longer answers can fool a judge."
+  ]
  }
 ]

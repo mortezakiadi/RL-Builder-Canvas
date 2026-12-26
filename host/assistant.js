@@ -415,7 +415,7 @@
         const root = modelRoot(v, polNode);
         const sftBefore = root && v.comp(root) && v.comp(root).method === "sft";
         const dataNode = upstreamOf(v, t.id, "in_pairs");
-        const onPolicy = dataNode && ["ai_labeler", "pair_builder", "human_labeling"].includes(dataNode.type_id);
+        const onPolicy = dataNode && (["ai_labeler", "pair_builder", "human_labeling"].includes(dataNode.type_id) || (dataNode.type_id === "preference_dataset" && P(dataNode, "written_by") === "the model being trained"));
         if (!sftBefore && !onPolicy && root && root.type_id === "base_model")
           out.push({ rule_id: "offpolicy_no_sft", severity: "warning", node_id: t.id, add: "sft_trainer", message: `${nm} learns from pairs that your model did not write. Results are usually much better after an SFT stage on the chosen answers.` });
       }

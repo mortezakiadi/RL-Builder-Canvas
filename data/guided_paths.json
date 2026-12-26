@@ -4650,5 +4650,355 @@
     "explanation": "Plugged into the trainer's add-ons port."
    }
   ]
+ },
+ {
+  "id": "tc_review_decisions",
+  "title": "Learning from reviewers' accept / reject decisions: KTO vs DPO vs SFT",
+  "keywords": [
+   "review decisions",
+   "accept reject",
+   "thumbs up",
+   "learning architect",
+   "kto",
+   "dpo",
+   "sft",
+   "compare methods",
+   "which method",
+   "reviewer feedback",
+   "t&c"
+  ],
+  "summary": "You have reviewers' accept / reject decisions on generated items and want to know whether to train with KTO, DPO or SFT. Each method trains from the same decisions, and the comparison picks one.",
+  "scenario": true,
+  "steps": [
+   {
+    "ref": "base",
+    "action": "add",
+    "type_id": "base_model",
+    "connect_from": [],
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+     "size_b": 1.5
+    },
+    "instruction": "Add the starting model.",
+    "explanation": "The same model the quiz recipe trains; every method starts from it."
+   },
+   {
+    "ref": "code",
+    "action": "add",
+    "type_id": "project_code",
+    "connect_from": [],
+    "params": {
+     "folder": "~/Documents/Post-Training-with-RL",
+     "python_path": "."
+    },
+    "instruction": "Add your Project Code.",
+    "explanation": "It holds the decisions, the three data files built from them, and the evaluation."
+   },
+   {
+    "ref": "kdata",
+    "action": "add",
+    "type_id": "binary_feedback_dataset",
+    "connect_from": [],
+    "params": {
+     "dataset": "results/reviewdata/kto.jsonl",
+     "size": 800,
+     "desirable_ratio": 0.1025
+    },
+    "instruction": "Add the decisions as yes / no data.",
+    "explanation": "All 800 decisions: 82 accepted, 718 rejected."
+   },
+   {
+    "ref": "pdata",
+    "action": "add",
+    "type_id": "preference_dataset",
+    "connect_from": [],
+    "params": {
+     "dataset": "results/reviewdata/dpo.jsonl",
+     "size": 168,
+     "label_source": "AI judge",
+     "written_by": "the model being trained"
+    },
+    "instruction": "Add the same decisions as pairs.",
+    "explanation": "An accepted and a rejected answer to the same prompt: 168 pairs from 52 prompts."
+   },
+   {
+    "ref": "sdata",
+    "action": "add",
+    "type_id": "sft_dataset",
+    "connect_from": [],
+    "params": {
+     "dataset": "results/reviewdata/sft.jsonl",
+     "size": 82
+    },
+    "instruction": "Add the accepted answers only.",
+    "explanation": "SFT copies these 82 answers and never sees a rejection."
+   },
+   {
+    "ref": "kto",
+    "action": "add",
+    "type_id": "kto_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "kdata",
+      "to_port": "in_labels",
+      "from_port": "out_labels"
+     }
+    ],
+    "params": {
+     "learning_rate": 5e-07,
+     "beta": 0.1,
+     "desirable_weight": 8.76,
+     "undesirable_weight": 1.0
+    },
+    "instruction": "Train with KTO.",
+    "explanation": "The desirable weight 718 / 82 = 8.76 balances 82 yes against 718 no, as the KTO paper suggests."
+   },
+   {
+    "ref": "dpo",
+    "action": "add",
+    "type_id": "dpo_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "pdata",
+      "to_port": "in_pairs",
+      "from_port": "out_pairs"
+     }
+    ],
+    "params": {
+     "learning_rate": 5e-07,
+     "beta": 0.1,
+     "epochs": 2
+    },
+    "instruction": "Train with DPO.",
+    "explanation": "The same settings as the quiz project's DPO scenario."
+   },
+   {
+    "ref": "sft",
+    "action": "add",
+    "type_id": "sft_trainer",
+    "connect_from": [
+     {
+      "ref": "base",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     },
+     {
+      "ref": "sdata",
+      "to_port": "in_demos",
+      "from_port": "out_demos"
+     }
+    ],
+    "params": {
+     "learning_rate": 1e-05,
+     "epochs": 2
+    },
+    "instruction": "Train with SFT.",
+    "explanation": "The loss counts only the answer, not the prompt."
+   },
+   {
+    "ref": "trl",
+    "action": "add",
+    "type_id": "fw_trl",
+    "connect_from": [],
+    "params": {},
+    "instruction": "Run it with TRL.",
+    "explanation": "TRL has all three trainers."
+   },
+   {
+    "ref": "gpu",
+    "action": "add",
+    "type_id": "gpu_pool",
+    "connect_from": [],
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 1
+    },
+    "instruction": "Add one GPU.",
+    "explanation": "Each job fits on one L40S."
+   },
+   {
+    "ref": "seeds",
+    "action": "add",
+    "type_id": "seed_replicates",
+    "connect_from": [],
+    "params": {
+     "seeds": 2
+    },
+    "instruction": "Run every method twice.",
+    "explanation": "Two seeds show how much a result moves on its own; in the quiz rounds two seeds differed by up to 16 points."
+   },
+   {
+    "ref": "eval_kto",
+    "action": "add",
+    "type_id": "custom_eval",
+    "connect_from": [
+     {
+      "ref": "kto",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    },
+    "instruction": "Score the KTO model.",
+    "explanation": "The quiz project's own evaluation, on the 40 held-out prompts."
+   },
+   {
+    "ref": "eval_dpo",
+    "action": "add",
+    "type_id": "custom_eval",
+    "connect_from": [
+     {
+      "ref": "dpo",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    },
+    "instruction": "Score the DPO model.",
+    "explanation": ""
+   },
+   {
+    "ref": "eval_sft",
+    "action": "add",
+    "type_id": "custom_eval",
+    "connect_from": [
+     {
+      "ref": "sft",
+      "to_port": "in_model",
+      "from_port": "out_model"
+     }
+    ],
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    },
+    "instruction": "Score the SFT model.",
+    "explanation": ""
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "kto",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to KTO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "dpo",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to DPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "trl",
+    "to": "sft",
+    "from_port": "out_fw",
+    "to_port": "in_addons",
+    "instruction": "Connect TRL (Hugging Face) to SFT Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "code",
+    "to": "kto",
+    "from_port": "out_code",
+    "to_port": "in_addons",
+    "instruction": "Connect Project Code (your repository) to KTO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "code",
+    "to": "dpo",
+    "from_port": "out_code",
+    "to_port": "in_addons",
+    "instruction": "Connect Project Code (your repository) to DPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "code",
+    "to": "sft",
+    "from_port": "out_code",
+    "to_port": "in_addons",
+    "instruction": "Connect Project Code (your repository) to SFT Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "kto",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to KTO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "dpo",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to DPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "gpu",
+    "to": "sft",
+    "from_port": "out_compute",
+    "to_port": "in_addons",
+    "instruction": "Connect GPU Pool to SFT Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "kto",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to KTO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "dpo",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to DPO Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   },
+   {
+    "action": "connect",
+    "from": "seeds",
+    "to": "sft",
+    "from_port": "out_seeds",
+    "to_port": "in_addons",
+    "instruction": "Connect Seed Replicates to SFT Trainer.",
+    "explanation": "Plugged into the trainer's add-ons port."
+   }
+  ]
  }
 ]

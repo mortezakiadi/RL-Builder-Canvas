@@ -3841,6 +3841,283 @@
    }
   ]
  },
+ "pattern_tc_review_decisions": {
+  "display_name": "Learning from reviewers' accept / reject decisions: KTO vs DPO vs SFT",
+  "scenario": "tc_review_decisions",
+  "kind": "pattern",
+  "nodes": [
+   {
+    "ref": "base",
+    "type_id": "base_model",
+    "dx": 0,
+    "dy": 0,
+    "params": {
+     "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+     "size_b": 1.5
+    }
+   },
+   {
+    "ref": "code",
+    "type_id": "project_code",
+    "dx": 0,
+    "dy": 92,
+    "params": {
+     "folder": "~/Documents/Post-Training-with-RL",
+     "python_path": "."
+    }
+   },
+   {
+    "ref": "kdata",
+    "type_id": "binary_feedback_dataset",
+    "dx": 0,
+    "dy": 184,
+    "params": {
+     "dataset": "results/reviewdata/kto.jsonl",
+     "size": 800,
+     "desirable_ratio": 0.1025
+    }
+   },
+   {
+    "ref": "pdata",
+    "type_id": "preference_dataset",
+    "dx": 0,
+    "dy": 276,
+    "params": {
+     "dataset": "results/reviewdata/dpo.jsonl",
+     "size": 168,
+     "label_source": "AI judge",
+     "written_by": "the model being trained"
+    }
+   },
+   {
+    "ref": "sdata",
+    "type_id": "sft_dataset",
+    "dx": 0,
+    "dy": 368,
+    "params": {
+     "dataset": "results/reviewdata/sft.jsonl",
+     "size": 82
+    }
+   },
+   {
+    "ref": "kto",
+    "type_id": "kto_trainer",
+    "dx": 230,
+    "dy": 0,
+    "params": {
+     "learning_rate": 5e-07,
+     "beta": 0.1,
+     "desirable_weight": 8.76,
+     "undesirable_weight": 1.0
+    }
+   },
+   {
+    "ref": "dpo",
+    "type_id": "dpo_trainer",
+    "dx": 230,
+    "dy": 92,
+    "params": {
+     "learning_rate": 5e-07,
+     "beta": 0.1,
+     "epochs": 2
+    }
+   },
+   {
+    "ref": "sft",
+    "type_id": "sft_trainer",
+    "dx": 230,
+    "dy": 184,
+    "params": {
+     "learning_rate": 1e-05,
+     "epochs": 2
+    }
+   },
+   {
+    "ref": "trl",
+    "type_id": "fw_trl",
+    "dx": 0,
+    "dy": 460,
+    "params": {}
+   },
+   {
+    "ref": "gpu",
+    "type_id": "gpu_pool",
+    "dx": 0,
+    "dy": 552,
+    "params": {
+     "gpu": "L40S 48GB",
+     "count": 1
+    }
+   },
+   {
+    "ref": "seeds",
+    "type_id": "seed_replicates",
+    "dx": 0,
+    "dy": 644,
+    "params": {
+     "seeds": 2
+    }
+   },
+   {
+    "ref": "eval_kto",
+    "type_id": "custom_eval",
+    "dx": 460,
+    "dy": 0,
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    }
+   },
+   {
+    "ref": "eval_dpo",
+    "type_id": "custom_eval",
+    "dx": 460,
+    "dy": 92,
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    }
+   },
+   {
+    "ref": "eval_sft",
+    "type_id": "custom_eval",
+    "dx": 460,
+    "dy": 184,
+    "params": {
+     "command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json",
+     "calls_bedrock": true
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "kto",
+    "to_port": "in_model"
+   },
+   {
+    "from": "kdata",
+    "from_port": "out_labels",
+    "to": "kto",
+    "to_port": "in_labels"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "pdata",
+    "from_port": "out_pairs",
+    "to": "dpo",
+    "to_port": "in_pairs"
+   },
+   {
+    "from": "base",
+    "from_port": "out_model",
+    "to": "sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "sdata",
+    "from_port": "out_demos",
+    "to": "sft",
+    "to_port": "in_demos"
+   },
+   {
+    "from": "kto",
+    "from_port": "out_model",
+    "to": "eval_kto",
+    "to_port": "in_model"
+   },
+   {
+    "from": "dpo",
+    "from_port": "out_model",
+    "to": "eval_dpo",
+    "to_port": "in_model"
+   },
+   {
+    "from": "sft",
+    "from_port": "out_model",
+    "to": "eval_sft",
+    "to_port": "in_model"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "kto",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "dpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "trl",
+    "from_port": "out_fw",
+    "to": "sft",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "code",
+    "from_port": "out_code",
+    "to": "kto",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "code",
+    "from_port": "out_code",
+    "to": "dpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "code",
+    "from_port": "out_code",
+    "to": "sft",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "kto",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "dpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "gpu",
+    "from_port": "out_compute",
+    "to": "sft",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "kto",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "dpo",
+    "to_port": "in_addons"
+   },
+   {
+    "from": "seeds",
+    "from_port": "out_seeds",
+    "to": "sft",
+    "to_port": "in_addons"
+   }
+  ]
+ },
  "pattern_concept_cot_emergence": {
   "display_name": "How chain-of-thought emerged in DeepSeek-R1-Zero",
   "concept": "concept_cot_emergence",

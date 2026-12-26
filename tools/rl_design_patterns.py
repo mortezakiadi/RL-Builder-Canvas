@@ -91,6 +91,41 @@ rs.SCENARIOS.append({
     "extra_edges": [("runner", "grpo"), ("verl", "grpo"), ("gpu", "grpo")],
 })
 
+rs.SCENARIOS.append({
+    "id": "tc_review_decisions", "kind": "pattern", "designs": [],
+    "title": "Learning from reviewers' accept / reject decisions: KTO vs DPO vs SFT",
+    "family": "kto", "policy": "offline", "signal": "reviewers' yes / no per item", "cost": 3, "no_extras": True,
+    "keywords": ["review decisions", "accept reject", "thumbs up", "learning architect", "kto", "dpo", "sft", "compare methods", "which method", "reviewer feedback", "t&c"],
+    "business": ("A Learning Architect who reviews quiz items leaves one decision per item: accept it, with small edits at most, or reject it. "
+                 "Those decisions pile up for free, but nobody knows the best way to train on them. "
+                 "KTO learns from each yes or no on its own, DPO needs an accepted and a rejected answer to the same prompt, and SFT copies the accepted answers and ignores the rest. "
+                 "The goal is a measured recommendation for which training job to run when new decisions come in. "
+                 "The three methods train on the same decisions and are scored by the same final judge, so the only difference is how each uses the reviewers' work."),
+    "good": ["The same 800 decisions feed all three methods: KTO trains on all 800, DPO on the 168 accepted-and-rejected pairs from the 52 prompts that got both, SFT on the 82 accepted answers.",
+             "Each method is scored on the same 40 held-out prompts, 4 answers each, by the final judge (Claude Sonnet), with a 95% range.",
+             "A method is recommended only if it is at least 0.03 above the others on both seeds and its range clears the next best; otherwise the cheapest one within 0.03 of the best is recommended and the report says the methods did not separate.",
+             "Answer lengths are compared too, since longer answers can fool a judge."],
+    "when": "You have reviewers' accept / reject decisions on generated items and want to know whether to train with KTO, DPO or SFT. Each method trains from the same decisions, and the comparison picks one.",
+    "watch": "Each method's final score with its 95% range on both seeds, correct answers, the final judge's accept share, and answer length.",
+    "ablate": "KTO's desirable weight (balance 1:1 vs the KTO paper's 4:3); DPO on all pairs vs one pair per prompt; SFT on accepted answers vs accepted plus lightly edited ones.",
+    "steps": [
+        step("base", "base_model", {"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "size_b": 1.5}, "Add the starting model.", "The same model the quiz recipe trains; every method starts from it."),
+        step("code", "project_code", {"folder": "~/Documents/Post-Training-with-RL", "python_path": "."}, "Add your Project Code.", "It holds the decisions, the three data files built from them, and the evaluation."),
+        step("kdata", "binary_feedback_dataset", {"dataset": "results/reviewdata/kto.jsonl", "size": 800, "desirable_ratio": 0.1025}, "Add the decisions as yes / no data.", "All 800 decisions: 82 accepted, 718 rejected."),
+        step("pdata", "preference_dataset", {"dataset": "results/reviewdata/dpo.jsonl", "size": 168, "label_source": "AI judge", "written_by": "the model being trained"}, "Add the same decisions as pairs.", "An accepted and a rejected answer to the same prompt: 168 pairs from 52 prompts."),
+        step("sdata", "sft_dataset", {"dataset": "results/reviewdata/sft.jsonl", "size": 82}, "Add the accepted answers only.", "SFT copies these 82 answers and never sees a rejection."),
+        step("kto", "kto_trainer", ["base", "kdata"], {"learning_rate": 5e-7, "beta": 0.1, "desirable_weight": 8.76, "undesirable_weight": 1.0}, "Train with KTO.", "The desirable weight 718 / 82 = 8.76 balances 82 yes against 718 no, as the KTO paper suggests."),
+        step("dpo", "dpo_trainer", ["base", "pdata"], {"learning_rate": 5e-7, "beta": 0.1, "epochs": 2}, "Train with DPO.", "The same settings as the quiz project's DPO scenario."),
+        step("sft", "sft_trainer", ["base", "sdata"], {"learning_rate": 1e-5, "epochs": 2}, "Train with SFT.", "The loss counts only the answer, not the prompt."),
+        step("trl", "fw_trl", instruction="Run it with TRL.", why="TRL has all three trainers."),
+        step("gpu", "gpu_pool", {"gpu": "L40S 48GB", "count": 1}, "Add one GPU.", "Each job fits on one L40S."),
+        step("seeds", "seed_replicates", {"seeds": 2}, "Run every method twice.", "Two seeds show how much a result moves on its own; in the quiz rounds two seeds differed by up to 16 points."),
+        step("eval_kto", "custom_eval", ["kto"], {"command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json", "calls_bedrock": True}, "Score the KTO model.", "The quiz project's own evaluation, on the 40 held-out prompts."),
+        step("eval_dpo", "custom_eval", ["dpo"], {"command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json", "calls_bedrock": True}, "Score the DPO model.", ""),
+        step("eval_sft", "custom_eval", ["sft"], {"command": "python3 -m jobs.generate --model {model} --prompts data/prompts_test.jsonl --n 4 --seed 3 --out /work/out/test_gen.jsonl && python3 -m jobs.score --prompts data/prompts_test.jsonl --gen /work/out/test_gen.jsonl --out /work/out/test_gen.final.jsonl --judge final | tee /work/out/score_summary.json", "calls_bedrock": True}, "Score the SFT model.", ""),
+    ],
+    "extra_edges": [("trl", "kto"), ("trl", "dpo"), ("trl", "sft"), ("code", "kto"), ("code", "dpo"), ("code", "sft"), ("gpu", "kto"), ("gpu", "dpo"), ("gpu", "sft"), ("seeds", "kto"), ("seeds", "dpo"), ("seeds", "sft")],
+})
 # The two recipes: complete solutions for one use case, each with a public solution.
 for sc in rs.SCENARIOS:
     if sc["id"] == "agentic_incident_rca":
